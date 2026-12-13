@@ -1,14 +1,121 @@
-import { TrainerRoadClient as DofekTrainerRoadClient } from "@dofek/trainerroad";
-
 export const TRAINERROAD_BASE = "https://www.trainerroad.com";
+export const AUTH_COOKIE = "SharedTrainerRoadAuth";
 
 export type SignInFn = (
   username: string,
   password: string,
   fetchFn?: typeof fetch,
-) => Promise<{ authCookie: string; username: string }>;
+) => Promise<{ authCookie: string; username: string; cookieHeader?: string }>;
 
-const defaultSignIn: SignInFn = (u, p, f) => DofekTrainerRoadClient.signIn(u, p, f);
+type Jar = Map<string, string>;
+function applySetCookies(jar: Jar, res: Response): void {
+  for (const c of res.headers.getSetCookie?.() ?? []) {
+    const first = c.split(";")[0] ?? "";
+    const i = first.indexOf("=");
+    if (i <= 0) continue;
+    jar.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+  }
+}
+const cookieHeaderOf = (jar: Jar) => [...jar.entries()].map(([k, v]) => `${k}=${v}`).join("; ");
+
+/**
+ * Current TrainerRoad login (live-validated 2026-12-13): JSON POST to
+ * /app/api/login/login sets the SharedTrainerRoadAuth cookie. The legacy
+ * HTML form flow (@dofek/trainerroad) is obsolete — the login page no longer
+ * contains a __RequestVerificationToken and POST /app/login returns 405.
+ * The legacy form remains as fallback if the JSON endpoint disappears.
+ */
+export async function signInTrainerRoad(
+  username: string,
+  password: string,
+  fetchFn: typeof fetch = globalThis.fetch,
+): Promise<{ authCookie: string; username: string; cookieHeader: string }> {
+  const jar: Jar = new Map();
+  const returnPath = `/app/career/${encodeURIComponent(username)}`;
+  let handled = false;
+
+  // 1) JSON login
+  const loginRes = await fetchFn(`${TRAINERROAD_BASE}/app/api/login/login`, {
+    method: "POST",
+    redirect: "manual",
+    headers: {
+      "content-type": "application/json",
+      origin: TRAINERROAD_BASE,
+      referer: `${TRAINERROAD_BASE}/app/login`,
+    },
+    body: JSON.stringify({ username, password, returnUrl: returnPath }),
+  });
+  applySetCookies(jar, loginRes);
+  const loginText = await loginRes.text();
+  if (loginRes.status !== 404 && loginRes.status !== 405) {
+    let payload: Record<string, unknown> | null = null;
+    try {
+      payload = JSON.parse(loginText) as Record<string, unknown>;
+    } catch {
+      payload = null;
+    }
+    if (payload && typeof payload === "object") {
+      const success = payload.Success ?? payload.success;
+      if (success === false && !jar.has(AUTH_COOKIE)) {
+        throw new Error("TrainerRoad login failed: rejected username or password");
+      }
+      if (success === true || jar.has(AUTH_COOKIE)) handled = true;
+    }
+  }
+
+  // 2) Legacy form fallback
+  if (!handled) {
+    const pageRes = await fetchFn(`${TRAINERROAD_BASE}/app/login?ReturnUrl=${encodeURIComponent(returnPath)}`, {
+      redirect: "manual",
+      headers: { accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" },
+    });
+    applySetCookies(jar, pageRes);
+    const html = await pageRes.text();
+    const token =
+      html.match(/name="__RequestVerificationToken"[^>]*value="([^"]+)"/i)?.[1] ??
+      html.match(/value="([^"]+)"[^>]*name="__RequestVerificationToken"/i)?.[1];
+    if (!token) {
+      throw new Error(
+        "TrainerRoad login failed: JSON login API did not answer and login page has no __RequestVerificationToken form (flow changed again)",
+      );
+    }
+    const returnUrl = html.match(/name="ReturnUrl"[^>]*value="([^"]+)"/i)?.[1] ?? returnPath;
+    const formRes = await fetchFn(`${TRAINERROAD_BASE}/app/login`, {
+      method: "POST",
+      redirect: "manual",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        origin: TRAINERROAD_BASE,
+        referer: `${TRAINERROAD_BASE}/app/login?ReturnUrl=${encodeURIComponent(returnPath)}`,
+        ...(jar.size ? { cookie: cookieHeaderOf(jar) } : {}),
+      },
+      body: new URLSearchParams({ Username: username, Password: password, ReturnUrl: returnUrl, __RequestVerificationToken: token }).toString(),
+    });
+    applySetCookies(jar, formRes);
+    await formRes.text().catch(() => "");
+  }
+
+  const authCookie = jar.get(AUTH_COOKIE);
+  if (!authCookie) throw new Error("TrainerRoad login failed — no auth cookie returned");
+
+  // Canonical username from member-info (best effort).
+  let canonical = username;
+  try {
+    const mRes = await fetchFn(`${TRAINERROAD_BASE}/app/api/member-info`, {
+      headers: { cookie: cookieHeaderOf(jar), accept: "application/json", "trainerroad-jsonformat": "camel-case" },
+    });
+    if (mRes.ok) {
+      const m = (await mRes.json()) as Record<string, unknown>;
+      const u = (m.username ?? m.Username) as string | undefined;
+      if (typeof u === "string" && u) canonical = u;
+    }
+  } catch {
+    /* keep configured username */
+  }
+  return { authCookie, username: canonical, cookieHeader: cookieHeaderOf(jar) };
+}
+
+const defaultSignIn: SignInFn = (u, p, f) => signInTrainerRoad(u, p, f);
 
 export class TrainerRoadApiError extends Error {
   readonly status: number;
@@ -54,6 +161,7 @@ export class TrainerRoadClient {
   readonly #fetchFn: typeof fetch;
   readonly #signInFn: SignInFn;
   #authCookie?: string;
+  #cookieHeader?: string;
   #username?: string;
   #memberId?: number;
   #memberInfo?: MemberInfo;
@@ -78,7 +186,18 @@ export class TrainerRoadClient {
 
   async getMemberInfo(): Promise<MemberInfo> {
     if (this.#memberInfo) return this.#memberInfo;
-    const m = await this.requestJson<MemberInfo>("GET", "/app/api/member-info");
+    const raw = await this.requestJson<Record<string, unknown>>("GET", "/app/api/member-info");
+    const m: MemberInfo = {
+      ...(raw as MemberInfo),
+      memberId: (raw.memberId as number) ?? (raw.MemberId as number),
+      username: (raw.username as string) ?? (raw.Username as string),
+      firstName: ((raw.firstName ?? raw.FirstName) as string) ?? undefined,
+      ftp: (raw.ftp as number) ?? (raw.Ftp as number) ?? undefined,
+      weightKg: (raw.weightKg as number) ?? (raw.WeightKg as number) ?? undefined,
+      units: (raw.units as number) ?? (raw.Units as number) ?? undefined,
+      tzdbIdentifier: ((raw.tzdbIdentifier ?? raw.TzdbIdentifier) as string) ?? undefined,
+      locale: (raw.locale as string) ?? (raw.Locale as string) ?? undefined,
+    };
     this.#memberInfo = m;
     this.#memberId = m.memberId;
     if (m.username) this.#username = m.username;
@@ -89,8 +208,9 @@ export class TrainerRoadClient {
     if (!force && this.#authCookie) return;
     if (this.#signingIn && !force) return this.#signingIn;
     const p = (async () => {
-      const { authCookie, username } = await this.#signInFn(this.#usernameCfg, this.#passwordCfg, this.#fetchFn);
+      const { authCookie, username, cookieHeader } = await this.#signInFn(this.#usernameCfg, this.#passwordCfg, this.#fetchFn);
       this.#authCookie = authCookie;
+      this.#cookieHeader = cookieHeader;
       this.#username = username;
     })();
     this.#signingIn = p;
@@ -123,7 +243,7 @@ export class TrainerRoadClient {
     const refererPath = opts.refererPath ?? (this.#username ? `/app/calendar/${this.#username}` : "/app/calendar");
     const headers: Record<string, string> = {
       Accept: "application/json",
-      Cookie: `SharedTrainerRoadAuth=${this.#authCookie}`,
+      Cookie: this.#cookieHeader ?? `SharedTrainerRoadAuth=${this.#authCookie}`,
       "trainerroad-jsonformat": "camel-case",
       "tr-cache-control": method.toUpperCase() === "GET" ? "use-cache" : "no-cache",
       referer: `${TRAINERROAD_BASE}${refererPath}`,

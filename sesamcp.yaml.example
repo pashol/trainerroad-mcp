@@ -1,0 +1,25 @@
+# SesaMCP proxy mode: OAuth/OIDC sign-in in front of the trainerroad-mcp server.
+# Copy to sesamcp.yaml and adjust. Validate with:
+#   docker run --rm -v ./sesamcp.yaml:/c.yaml ghcr.io/marceltov/sesamcp:0.6 sesamcp check /c.yaml
+service_name: TrainerRoad
+upstream: http://trainerroad-mcp:3000/mcp
+health: http://trainerroad-mcp:3000/healthz
+instructions: >-
+  TrainerRoad training data and calendar. Write tools are preview-first:
+  call without confirmToken to preview, then again with the returned
+  confirmToken to apply exactly once. Writes are never idempotent.
+
+# Optional defense in depth: if MCP_AUTH_TOKEN is set on trainerroad-mcp,
+# forward it (the compose network alone is not a secret):
+# upstream_headers: {Authorization: "Bearer ${MCP_AUTH_TOKEN:-}"}
+
+login:
+  oidc:
+    issuer: https://login.infomaniak.com
+    client_id: ${OIDC_CLIENT_ID}
+    client_secret: ${OIDC_CLIENT_SECRET}
+    name: Infomaniak
+    scopes: [openid, profile, email]
+    # Infomaniak does not send preferred_username; use the sub claim.
+    user_claim: sub
+    allowed_users: ["${OIDC_ALLOWED_USER}"]

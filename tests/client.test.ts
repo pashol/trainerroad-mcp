@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { TrainerRoadApiError, TrainerRoadClient } from "../src/trainerroad/client.js";
+import { signInTrainerRoad, TrainerRoadApiError, TrainerRoadClient } from "../src/trainerroad/client.js";
 
 const cfg = { username: "someuser", password: "pw" };
 const okJson = (body: unknown, status = 200) =>
@@ -11,6 +11,38 @@ function makeClient(fetchFn: typeof fetch, signInFn?: (u: string, p: string) => 
     signInFn: signInFn ?? (async () => ({ authCookie: "cookie-1", username: "someuser" })),
   });
 }
+
+describe("signInTrainerRoad (JSON login)", () => {
+  it("posts JSON credentials and extracts the auth cookie", async () => {
+    const seen: string[] = [];
+    const fetchFn = vi.fn(async (url: any, init: any) => {
+      const u = String(url);
+      seen.push(u);
+      if (u.endsWith("/app/api/login/login")) {
+        const body = JSON.parse(init.body);
+        expect(body).toMatchObject({ username: "someuser" });
+        expect(typeof body.password).toBe("string");
+        return new Response(JSON.stringify({ Success: true, RedirectUrl: "/app/career/someuser" }), {
+          status: 200,
+          headers: { "content-type": "application/json", "set-cookie": "SharedTrainerRoadAuth=abc123; Path=/; HttpOnly" },
+        });
+      }
+      if (u.endsWith("/app/api/member-info")) {
+        return okJson({ Username: "canonical-user", MemberId: 7 });
+      }
+      throw new Error(`unexpected ${u}`);
+    }) as unknown as typeof fetch;
+    const out = await signInTrainerRoad("someuser", "pw", fetchFn);
+    expect(out.authCookie).toBe("abc123");
+    expect(out.username).toBe("canonical-user");
+    expect(out.cookieHeader).toContain("SharedTrainerRoadAuth=abc123");
+  });
+
+  it("rejects on Success:false without cookie", async () => {
+    const fetchFn = vi.fn(async () => okJson({ Success: false })) as unknown as typeof fetch;
+    await expect(signInTrainerRoad("u", "p", fetchFn)).rejects.toThrow(/rejected/);
+  });
+});
 
 describe("TrainerRoadClient", () => {
   it("sends cookie + camel-case headers after sign-in", async () => {

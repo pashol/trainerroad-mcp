@@ -22,6 +22,16 @@ TrainerRoad API guarantee.
   reads (`getMemberInfo`, `getActivities`, `getCareer`). It has **no write
   operations and no calendar/timeline/search endpoints**, so this server
   uses it (only) for sign-in and layers its own client on the same cookie.
+- **Update 2026-12-14 (live):** the legacy form flow above is dead — the
+  login page is now a React app with no `__RequestVerificationToken` field
+  and `POST /app/login` returns 405; `@dofek/trainerroad` sign-in therefore
+  fails today. The current flow (same as `trainerroad-cli`): JSON
+  `POST /app/api/login/login` `{username, password, returnUrl}` with
+  `origin`/`referer` headers → `{Success:true, RedirectUrl}` + set-cookie.
+  This server implements that flow itself (legacy form kept as fallback)
+  and no longer depends on `@dofek/trainerroad`. The full Node-client write
+  cycle (schedule → move → replace → delete + annotation/event) passed
+  live against this auth on 2026-12-14.
 
 ## Common request headers (web app)
 

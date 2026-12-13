@@ -1,0 +1,38 @@
+services:
+  trainerroad-mcp:
+    build: .
+    image: trainerroad-mcp:0.1.0
+    env_file: .env
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "3000"
+    # No published port: only SesaMCP (same compose network) can reach it.
+    expose: ["3000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  sesamcp:
+    image: ghcr.io/marceltov/sesamcp:0.6
+    environment:
+      # Public HTTPS URL of this service; also the OAuth issuer. Put your
+      # reverse proxy (QNAP / nginx / Caddy / Cloudflare) in front of 8081.
+      MCP_BASE_URL: ${MCP_BASE_URL}
+      MCP_OAUTH_SECRET: ${MCP_OAUTH_SECRET}
+      SESAMCP_CONFIG: /config/sesamcp.yaml
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OIDC_ALLOWED_USER: ${OIDC_ALLOWED_USER}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
+    volumes:
+      - ./sesamcp.yaml:/config/sesamcp.yaml:ro
+      - ./sesamcp-data:/data
+    ports:
+      - "8081:8081"
+    depends_on:
+      trainerroad-mcp:
+        condition: service_healthy
+    restart: unless-stopped
