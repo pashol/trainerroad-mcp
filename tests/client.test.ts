@@ -1,0 +1,72 @@
+import { describe, expect, it, vi } from "vitest";
+import { TrainerRoadApiError, TrainerRoadClient } from "../src/trainerroad/client.js";
+
+const cfg = { username: "someuser", password: "pw" };
+const okJson = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+
+function makeClient(fetchFn: typeof fetch, signInFn?: (u: string, p: string) => Promise<{ authCookie: string; username: string }>) {
+  return new TrainerRoadClient(cfg, {
+    fetchFn,
+    signInFn: signInFn ?? (async () => ({ authCookie: "cookie-1", username: "someuser" })),
+  });
+}
+
+describe("TrainerRoadClient", () => {
+  it("sends cookie + camel-case headers after sign-in", async () => {
+    const seen: { url: string; headers: Headers }[] = [];
+    const fetchFn = vi.fn(async (url: any, init: any) => {
+      seen.push({ url: String(url), headers: new Headers(init.headers) });
+      return okJson({ memberId: 42, username: "someuser" });
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    const member = await client.getMemberInfo();
+    expect(member.memberId).toBe(42);
+    expect(seen[0].url).toContain("/app/api/member-info");
+    expect(seen[0].headers.get("cookie")).toContain("SharedTrainerRoadAuth=cookie-1");
+    expect(seen[0].headers.get("trainerroad-jsonformat")).toBe("camel-case");
+  });
+
+  it("re-signs-in once and retries a GET on 401", async () => {
+    let calls = 0;
+    let signIns = 0;
+    const fetchFn = vi.fn(async () => {
+      calls++;
+      return calls === 1 ? okJson({ title: "Unauthorized", status: 401 }, 401) : okJson({ memberId: 42 });
+    }) as unknown as typeof fetch;
+    const signInFn = async () => ({ authCookie: `c${++signIns}`, username: "someuser" });
+    const client = makeClient(fetchFn, signInFn);
+    const member = await client.getMemberInfo();
+    expect(member.memberId).toBe(42);
+    expect(signIns).toBe(2); // initial + refresh
+    expect(calls).toBe(2);
+  });
+
+  it("never retries a write on 401", async () => {
+    let calls = 0;
+    const fetchFn = vi.fn(async () => {
+      calls++;
+      return okJson({ title: "Unauthorized", status: 401 }, 401);
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    await expect(client.requestJson("POST", "/app/api/calendar/plannedactivities/workout", { body: { x: 1 } })).rejects.toBeInstanceOf(TrainerRoadApiError);
+    expect(calls).toBe(1);
+  });
+
+  it("maps ProblemDetails to a typed error", async () => {
+    const fetchFn = vi.fn(async () => okJson({ title: "Bad Request", detail: "nope", status: 400 }, 400)) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    await expect(client.getMemberInfo()).rejects.toMatchObject({ status: 400, title: "Bad Request" });
+  });
+
+  it("does not retry a GET twice on persistent 401", async () => {
+    let calls = 0;
+    const fetchFn = vi.fn(async () => {
+      calls++;
+      return okJson({ title: "Unauthorized" }, 401);
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    await expect(client.getMemberInfo()).rejects.toBeInstanceOf(TrainerRoadApiError);
+    expect(calls).toBe(2); // initial attempt + one retry
+  });
+});
