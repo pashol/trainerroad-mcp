@@ -1,0 +1,106 @@
+import type { TrainerRoadClient } from "./client.js";
+import { normalizePlannedDetail } from "./normalize.js";
+import type { NormalizedPlannedDetail, Raw, Timeline } from "./types.js";
+
+const chunk = <T,>(arr: T[], size: number): T[][] => {
+  const out: T[][] = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+};
+
+export class Reads {
+  #zoneProfilesCache?: Raw[];
+
+  constructor(private readonly client: TrainerRoadClient) {}
+
+  async getCareer(): Promise<Raw> {
+    const id = await this.client.getMemberId();
+    return this.client.requestJson<Raw>("GET", `/app/api/career/${id}/new`);
+  }
+
+  async getLevels(): Promise<Raw> {
+    const id = await this.client.getMemberId();
+    return this.client.requestJson<Raw>("GET", `/app/api/career/${id}/levels`);
+  }
+
+  async getTimeline(start?: string, end?: string): Promise<Timeline> {
+    const id = await this.client.getMemberId();
+    const qs = new URLSearchParams();
+    if (start) qs.set("start", start);
+    if (end) qs.set("end", end);
+    const q = qs.toString();
+    const raw = await this.client.requestJson<Raw>("GET", `/app/api/react-calendar/${id}/timeline${q ? `?${q}` : ""}`);
+    const arr = (k: string) => (Array.isArray(raw[k]) ? (raw[k] as Raw[]) : []);
+    return {
+      plannedActivities: arr("plannedActivities"),
+      activities: arr("activities"),
+      events: arr("events"),
+      annotations: arr("annotations"),
+      fitnessThresholds: arr("fitnessThresholds"),
+      trainingApproachChanges: arr("trainingApproachChanges"),
+      pendingAiFtpChange: (raw.pendingAiFtpChange as Raw) ?? null,
+      start: typeof raw.start === "string" ? raw.start : undefined,
+      end: typeof raw.end === "string" ? raw.end : undefined,
+    };
+  }
+
+  async getPlannedByIds(ids: string[]): Promise<Raw[]> {
+    if (ids.length === 0) return [];
+    const id = await this.client.getMemberId();
+    const out: Raw[] = [];
+    for (const batch of chunk(ids, 100)) {
+      const rows = await this.client.requestJson<Raw[]>("GET", `/app/api/react-calendar/${id}/planned-activities`, {
+        headers: { ids: batch.join(",") },
+      });
+      if (Array.isArray(rows)) out.push(...rows);
+    }
+    return out;
+  }
+
+  async getPlannedDetailRaw(plannedId: string): Promise<Raw> {
+    return this.client.requestJson<Raw>("GET", `/app/api/calendar/plannedactivities/${encodeURIComponent(plannedId)}`);
+  }
+
+  async getPlannedDetail(plannedId: string): Promise<NormalizedPlannedDetail> {
+    return normalizePlannedDetail(await this.getPlannedDetailRaw(plannedId));
+  }
+
+  async getAllPlans(): Promise<Raw[]> {
+    const id = await this.client.getMemberId();
+    const rows = await this.client.requestJson<Raw[]>("GET", `/app/api/plan-builder/${id}/all-user-plans`);
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async getPlanPhases(): Promise<Raw[]> {
+    const id = await this.client.getMemberId();
+    const rows = await this.client.requestJson<Raw[]>("GET", `/app/api/plan-builder/${id}/plan-phases`);
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async getFfProgress(): Promise<Raw> {
+    const id = await this.client.getMemberId();
+    return this.client.requestJson<Raw>("GET", `/app/api/calendar/${id}/ff-progress`);
+  }
+
+  async getZoneProfiles(): Promise<Raw[]> {
+    if (this.#zoneProfilesCache) return this.#zoneProfilesCache;
+    const rows = await this.client.requestJson<Raw[]>("GET", "/app/api/workouts/workout-profiles-by-zone", {
+      refererPath: "/app/workouts/list",
+    });
+    this.#zoneProfilesCache = Array.isArray(rows) ? rows : [];
+    return this.#zoneProfilesCache;
+  }
+
+  async resolveZoneIds(zones: string[]): Promise<number[]> {
+    if (zones.length === 0) return [];
+    const profiles = await this.getZoneProfiles();
+    const wanted = new Set(zones.map((z) => z.toLowerCase()));
+    const ids: number[] = [];
+    for (const z of profiles) {
+      const name = typeof z.name === "string" ? z.name : typeof z.Name === "string" ? z.Name : "";
+      const zid = typeof z.id === "number" ? z.id : typeof z.Id === "number" ? z.Id : null;
+      if (zid !== null && wanted.has(name.toLowerCase())) ids.push(zid);
+    }
+    return ids;
+  }
+}
