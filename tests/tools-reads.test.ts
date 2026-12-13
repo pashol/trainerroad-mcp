@@ -1,0 +1,112 @@
+import { describe, expect, it, vi } from "vitest";
+import { createReadTools } from "../src/tools/reads.js";
+import type { ToolDeps } from "../src/tools/shared.js";
+
+function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
+  const reads = {
+    getCareer: vi.fn(async () => ({ ftp: 251, weightKg: 70, hasCurrentCustomPlan: true })),
+    getLevels: vi.fn(async () => ({
+      Levels: {
+        "33": { Recent: 1.2, Predicted: 1.5 },
+        "85": { recent: 2.0, predicted: 2.4 },
+      },
+      Timestamp: "2026-12-13T00:00:00Z",
+    })),
+    getTimeline: vi.fn(async () => ({
+      plannedActivities: [
+        { id: "p1", title: "Muir", date: { year: 2026, month: 12, day: 14 }, tss: 46, workoutId: 1374, manuallyCompleted: false },
+        { id: "p0", title: "Past", date: { year: 2026, month: 12, day: 1 }, tss: 50, workoutId: 10, manuallyCompleted: false },
+      ],
+      activities: [
+        { id: 9001, type: 0, started: { year: 2026, month: 12, day: 10 }, tss: 73, plannedTss: 73, isOutside: false },
+        { id: 9002, type: 0, started: { year: 2026, month: 12, day: 12 }, tss: 46, plannedTss: 46, isOutside: true },
+      ],
+      events: [{ id: "e1", name: "Race", date: { year: 2027, month: 6, day: 13 }, tss: 300, racePriority: 3 }],
+      annotations: [{ id: "a1", title: "Holiday", date: { year: 2026, month: 12, day: 20 }, typeId: 4, duration: 86400 }],
+      fitnessThresholds: [
+        { id: 1, date: { year: 2026, month: 10, day: 1 }, value: 230 },
+        { id: 2, date: { year: 2026, month: 12, day: 7 }, value: 251 },
+      ],
+      trainingApproachChanges: [],
+      pendingAiFtpChange: null,
+    })),
+    getAllPlans: vi.fn(async () => [
+      { id: "x1", name: "Old Plan", start: "2025-01-01T00:00:00", end: "2025-06-01T00:00:00", discipline: 0, volume: 2, isAdHoc: false },
+      { id: "x2", name: "TBR", start: "2026-10-19T00:00:00", end: "2027-06-13T00:00:00", discipline: 0, volume: 1, isAdHoc: false },
+    ]),
+    getPlanPhases: vi.fn(async () => [{ name: "Base 2" }, { name: "Build" }]),
+    getFfProgress: vi.fn(async () => ({ pending: false, failed: false, failureReason: null, isActive: false })),
+    getZoneProfiles: vi.fn(async () => [
+      { id: 33, name: "Endurance" },
+      { id: 85, name: "VO2Max" },
+    ]),
+    ...overrides,
+  };
+  const deps = {
+    client: { getMemberInfo: vi.fn(async () => ({ memberId: 42, username: "someuser", ftp: 251, weightKg: 70, units: 0, tzdbIdentifier: "Europe/Zurich", locale: "de" })) },
+    reads,
+    library: {},
+    writes: {},
+    timezone: "Europe/Zurich",
+  } as unknown as ToolDeps;
+  return { deps, reads };
+}
+
+const byName = (tools: ReturnType<typeof createReadTools>) => Object.fromEntries(tools.map((t) => [t.name, t]));
+
+describe("read tools", () => {
+  it("get_profile merges member + career", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_profile.handler({})) as any;
+    expect(out).toMatchObject({ username: "someuser", ftp: 251, weightKg: 70, timezone: "Europe/Zurich", hasCurrentCustomPlan: true });
+  });
+
+  it("get_ftp with history from fitness thresholds", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_ftp.handler({ includeHistory: true })) as any;
+    expect(out.ftp).toBe(251);
+    expect(out.history).toEqual([
+      { date: "2026-10-01", value: 230 },
+      { date: "2026-12-07", value: 251 },
+    ]);
+  });
+
+  it("get_upcoming_workouts filters past planned and sorts", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_upcoming_workouts.handler({ from: "2026-12-13", days: 14 })) as any;
+    expect(out.workouts.map((w: any) => w.plannedId)).toEqual(["p1"]);
+  });
+
+  it("get_training_plan resolves current plan by date containment", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_training_plan.handler({})) as any;
+    expect(out.currentPlan?.name).toBe("TBR");
+  });
+
+  it("get_progression_levels joins zone names and handles casing", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_progression_levels.handler({})) as any;
+    expect(out.levels).toContainEqual({ zoneId: 33, zoneName: "Endurance", recent: 1.2, predicted: 1.5 });
+    expect(out.levels).toContainEqual({ zoneId: 85, zoneName: "VO2Max", recent: 2.0, predicted: 2.4 });
+  });
+
+  it("get_adaptations maps ff-progress state", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_adaptations.handler({})) as any;
+    expect(out.state).toBe("settled");
+  });
+
+  it("get_training_summary aggregates the window", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_training_summary.handler({ start: "2026-12-01", end: "2026-12-31" })) as any;
+    expect(out.completedCount).toBe(2);
+    expect(out.completedTss).toBe(119);
+    expect(out.plannedCount).toBe(2);
+  });
+
+  it("get_activities limits results", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_activities.handler({ start: "2026-12-01", end: "2026-12-31", limit: 1 })) as any;
+    expect(out.activities).toHaveLength(1);
+  });
+});
