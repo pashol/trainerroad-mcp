@@ -11,35 +11,40 @@ no public API; this server talks to the undocumented web-app endpoints
 Those endpoints can change without notice. Use at your own risk, for your
 own account only.
 
-## Architecture
+## Architecture & technology
 
 ```
-ChatGPT / Claude / OpenCode
+MCP client (ChatGPT / Claude / OpenCode / …)
         │  HTTPS (OAuth 2.1)
         ▼
-Pangolin / reverse proxy ──► trainerroad-mcp container (single image)
-                               ├─ SesaMCP (TS library, OAuth AS + proxy) :8081
-                               └─ MCP upstream (loopback only)          :3000
-                                        │ OIDC                │ JSON login
-                                        ▼                     ▼
-                                  Infomaniak             TrainerRoad web API
+Reverse proxy ──► trainerroad-mcp container (single image)
+                    ├─ SesaMCP service (OAuth AS + proxy)     :8081
+                    └─ MCP upstream (loopback only)           :3000
+                             │ OIDC                    │ JSON login
+                             ▼                         ▼
+                    Your OIDC provider           TrainerRoad web API
 ```
 
-- **One image, one process.** When `SESAMCP_CONFIG` is set, the
-  [SesaMCP](https://github.com/Marceltov/sesamcp) TypeScript service
-  (`sesamcp/service`, proxy mode) runs in the same Node process in front of
-  the loopback-only MCP upstream, runs the OAuth authorization server MCP
-  clients expect, and signs the user in via **Infomaniak OIDC**. Without
-  `SESAMCP_CONFIG` the server runs standalone (loopback, optional bearer).
-- The upstream binds loopback and checks an internal bearer token that
-  SesaMCP forwards via `upstream_headers`; only the SesaMCP port (8081)
-  is published / routed by Pangolin.
-- **Upstream** TrainerRoad auth is the web login
-  (`SharedTrainerRoadAuth` cookie): JSON `POST /app/api/login/login`
-  (legacy form kept as fallback; the `@dofek/trainerroad` form flow broke
-  when the login page became a React app). Everything runs through this
-  repo's own client. The cookie and the TrainerRoad password are
-  server-side secrets only.
+- **Runtime:** Node.js ≥ 26, TypeScript (ESM, strict), built with `tsc`.
+- **MCP server:** official `@modelcontextprotocol/sdk`, Streamable HTTP
+  transport (stateless, JSON responses), Zod input schemas, structured
+  tool results.
+- **Downstream auth:** [SesaMCP](https://github.com/Marceltov/sesamcp)
+  TypeScript library (`sesamcp/service`) in *proxy mode*, in the same
+  process/image: it is the OAuth 2.1 authorization server MCP clients
+  expect (discovery, dynamic client registration, PKCE) and signs users in
+  through any OpenID Connect provider (`login.oidc` in `sesamcp.yaml`).
+  Enabled by setting `SESAMCP_CONFIG`; without it the server runs
+  standalone on loopback with an optional bearer token.
+- **Upstream auth:** TrainerRoad web login (`SharedTrainerRoadAuth`
+  cookie) via JSON `POST /app/api/login/login` (legacy form kept as
+  fallback), implemented in this repo's own client. The cookie and the
+  TrainerRoad password are server-side secrets only.
+- **Deployment:** multi-stage Docker image (`node:26-alpine`, non-root),
+  published to GHCR by GitHub Actions on version tags. Only the SesaMCP
+  port (8081) is published; the MCP upstream binds loopback inside the
+  container and checks an internal bearer token forwarded by SesaMCP
+  (`upstream_headers`).
 
 ## Tools (17)
 
@@ -60,10 +65,12 @@ Read-only:
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
 
 Writes — **preview-first**: call without `confirmToken` to get a preview and
-a token, then call again with the token to apply exactly that change. If the
-calendar changed in between, applying fails with `stale_confirmation` and
-nothing is written. Writes are applied at most once and never auto-retried
-(they are not idempotent — scheduling twice creates two workouts).
+a single-use token (10 min TTL), then call again with the token to apply
+exactly that change. If the calendar changed in between, applying fails
+with `stale_confirmation` and nothing is written; a consumed token cannot
+be replayed, so a lost apply response cannot create duplicates by retry.
+Writes are never auto-retried (they are not idempotent — scheduling twice
+creates two workouts).
 
 | Tool | What |
 |---|---|
@@ -81,18 +88,15 @@ nearby workouts after a change — write results report the re-read
 
 ## Running locally (standalone — no Docker, no OAuth gate)
 
-The server is not tied to the QNAP/SesaMCP deployment: you can run it
-directly on your machine and point a local MCP client at it. This is the
-fastest way to develop, test tools, or use it on a desktop/laptop.
+The server runs directly on your machine without Docker or SesaMCP — the
+fastest way to develop, test tools, or use it from a desktop/laptop.
 
 | | Local standalone | Deployed (Docker + SesaMCP) |
 |---|---|---|
-| Entry | `node dist/index.js` (or `npm run dev`) | GHCR image in the `mcp` stack |
+| Entry | `node dist/index.js` (or `npm run dev`) | Published container image |
 | Bind | `127.0.0.1:3000` (loopback default) | Upstream loopback, SesaMCP on `:8081` |
-| Client auth | none needed on loopback; optional `MCP_AUTH_TOKEN` bearer | OAuth 2.1 via SesaMCP + Infomaniak OIDC |
-| Upstream auth | `TRAINERROAD_USERNAME/PASSWORD` in `.env` | same, in the stack's `.env` |
-
-Requires Node ≥ 26 (SesaMCP TS library requirement; Docker image is `node:26-alpine`).
+| Client auth | none needed on loopback; optional `MCP_AUTH_TOKEN` bearer | OAuth 2.1 via SesaMCP + your OIDC provider |
+| Upstream auth | `TRAINERROAD_USERNAME/PASSWORD` in `.env` | same, supplied via environment |
 
 ```bash
 npm ci
@@ -102,12 +106,12 @@ node dist/index.js     # http://127.0.0.1:3000/mcp (loopback by default)
 curl localhost:3000/healthz
 ```
 
-For development with auto-reload-style restarts use `npm run dev` (tsx) instead
-of build+start. **Do not set `SESAMCP_CONFIG` locally** unless you also want
-the OAuth gate (then `MCP_BASE_URL`/`MCP_OAUTH_SECRET`/`OIDC_*` apply as in
-Deployment below); without it the server runs standalone at `:3000/mcp`.
-Binding a non-loopback `HOST` (e.g. `0.0.0.0`) requires `MCP_AUTH_TOKEN`
-(the server refuses to start otherwise) — keep local runs on loopback.
+For development use `npm run dev` (tsx) instead of build+start.
+**Do not set `SESAMCP_CONFIG` locally** unless you also want the OAuth gate
+(then the Deployment variables below apply); without it the server runs
+standalone at `:3000/mcp`. Binding a non-loopback `HOST` (e.g. `0.0.0.0`)
+requires `MCP_AUTH_TOKEN` (the server refuses to start otherwise) — keep
+local runs on loopback.
 
 Connect a client (OpenCode example):
 
@@ -139,49 +143,58 @@ plan ends, then cleanup): `npm run smoke` — see comments in
 [`scripts/smoke.mjs`](scripts/smoke.mjs). It refuses to run without
 `SMOKE_CONFIRM=1` and a `SCRATCH_DATE` after the plan end.
 
-## Deployment (QNAP / Docker + SesaMCP + Infomaniak)
+## Deployment (Docker + OAuth 2.1 via SesaMCP)
+
+Prerequisites: a public HTTPS hostname routed by your reverse proxy to the
+container's SesaMCP port (8081), and an OAuth/OIDC client registered at your
+identity provider.
 
 1. Copy `.env.example` → `.env` and set:
    - `TRAINERROAD_USERNAME`, `TRAINERROAD_PASSWORD`
-   - `MCP_BASE_URL` — public HTTPS URL of SesaMCP, e.g.
-     `https://mcp-tr.gggentii.ch`
+   - `MCP_BASE_URL` — public HTTPS URL of the service, e.g.
+     `https://mcp.example.com` (this is also the OAuth issuer base)
    - `MCP_OAUTH_SECRET` — `openssl rand -hex 32`
-   - `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_USER` (below)
-   - `MCP_AUTH_TOKEN` — required in Docker (non-loopback bind); SesaMCP
-     forwards it via `upstream_headers` in `sesamcp.yaml`.
-2. Register an OAuth client at Infomaniak (developer/OAuth app settings):
+   - `MCP_AUTH_TOKEN` — internal bearer between SesaMCP and the upstream
+     (`openssl rand -hex 32`); SesaMCP forwards it via `upstream_headers`
+     in `sesamcp.yaml`
+   - `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_USER` (steps 2–3)
+2. Register an OAuth client at your OIDC provider:
    - Redirect URI: `<MCP_BASE_URL>/login/callback`
    - Scopes: `openid profile email`
-3. Set `OIDC_ALLOWED_USER` to your Infomaniak `sub` claim value (SesaMCP is
-   configured with `user_claim: sub` because Infomaniak sends no
-   `preferred_username`). You can read your `sub` from the userinfo endpoint
-   with a personal access token, or from the SesaMCP log of a first login
-   attempt.
-4. `cp sesamcp.yaml.example sesamcp.yaml` and validate:
+3. Set `login.oidc.issuer` in `sesamcp.yaml` to your provider's issuer URL
+   and `OIDC_ALLOWED_USER` to the allowed user's claim value (the example
+   uses `user_claim: sub`; if your provider sends `preferred_username`,
+   change `user_claim` accordingly). Read your claim value from the
+   provider's userinfo endpoint with a personal access token.
+4. `cp sesamcp.yaml.example sesamcp.yaml`, adjust issuer/name, and validate:
    `npx sesamcp check sesamcp.yaml`
 5. `cp docker-compose.example.yml docker-compose.yml`, route your reverse
-   proxy / Pangolin (HTTPS) to the SesaMCP port 8081 → `MCP_BASE_URL`, then
-   `docker compose up -d --build` (or pull `ghcr.io/pashol/trainerroad-mcp:0.1.0`).
-   On the QNAP this service lives in the existing `mcp` stack as
-   `mcp-trainerroad`, routed by Pangolin to `mcp-trainerroad:8081`.
-6. In ChatGPT (developer mode) / Claude: add a custom MCP connector with
-   URL `<MCP_BASE_URL>/mcp` and sign in (Infomaniak via SesaMCP).
+   proxy (HTTPS) to the SesaMCP port 8081 → `MCP_BASE_URL`, then
+   `docker compose up -d` (pulls `ghcr.io/pashol/trainerroad-mcp:<version>`
+   or builds locally with `--build`).
+6. In your MCP client (ChatGPT developer mode, Claude, OpenCode, …): add a
+   custom remote MCP connector with URL `<MCP_BASE_URL>/mcp` and sign in
+   through your OIDC provider.
 
 > Only the SesaMCP port (8081) is published. The MCP upstream itself binds
 > loopback inside the container and is unreachable from outside except
-> through SesaMCP + the internal bearer token.
+> through SesaMCP + the internal bearer token. Do not put an additional
+> authentication layer of your reverse proxy in front of it — it would
+> break the OAuth redirects.
 
 ## Environment
 
 | Variable | Required | Meaning |
 |---|---|---|
 | `TRAINERROAD_USERNAME` / `TRAINERROAD_PASSWORD` | yes | Upstream login (secret) |
-| `HOST` / `PORT` | no (`127.0.0.1:3000`) | Listen address; non-loopback requires `MCP_AUTH_TOKEN` |
+| `HOST` / `PORT` | no (`127.0.0.1:3000`) | Upstream listen address; non-loopback requires `MCP_AUTH_TOKEN` |
 | `MCP_AUTH_TOKEN` | Docker: yes | Internal bearer for `/mcp` (SesaMCP forwards it) |
 | `TR_TIMEZONE` | no | IANA tz for "today" windows, e.g. `Europe/Zurich` |
 | `LOG_LEVEL` | no | `info` (default) |
-| `MCP_BASE_URL`, `MCP_OAUTH_SECRET` | SesaMCP | Public URL / OAuth store encryption secret |
-| `OIDC_CLIENT_ID/SECRET`, `OIDC_ALLOWED_USER` | SesaMCP | Infomaniak client + allowed `sub` |
+| `SESAMCP_CONFIG` | deployed | Path to `sesamcp.yaml`; enables the integrated OAuth gate |
+| `SESAMCP_DATA` / `MCP_PORT` | deployed | SesaMCP data dir (OAuth store) / public port (default 8081) |
+| `MCP_BASE_URL`, `MCP_OAUTH_SECRET` | SesaMCP | Public URL (OAuth issuer) / OAuth store encryption secret |
+| `OIDC_CLIENT_ID/SECRET`, `OIDC_ALLOWED_USER` | SesaMCP | OIDC client credentials + allowed user claim value |
 
 ## Notes & limits
 
@@ -192,16 +205,6 @@ plan ends, then cleanup): `npm run smoke` — see comments in
   custom-workout authoring are intentionally out of scope for v0.1.
 - Adaptive Training stays in charge of workout prescription; this server
   only moves/schedules what the calling model (and you, via confirm) decide.
-
-## Deployment status (QNAP, stack `mcp`)
-
-Live since 2026-12-14 as container `mcp-trainerroad`
-(`ghcr.io/pashol/trainerroad-mcp:0.1.0`, CI-built from tag `v0.1.0`) in the
-existing `mcp` stack on the QNAP. One remaining manual step per environment:
-route the public hostname through Pangolin/reverse proxy to
-`mcp-trainerroad:8081` (no extra proxy auth layer — it would break the
-OAuth redirects) and make sure the Infomaniak OAuth client has
-`<MCP_BASE_URL>/login/callback` registered as redirect URI.
 
 ## Known limitations (deferred from code review)
 

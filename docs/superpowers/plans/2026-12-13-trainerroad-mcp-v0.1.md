@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Personal TrainerRoad MCP server (Streamable HTTP, Docker/QNAP) with read tools and preview/confirm-guarded calendar write tools, built on the live-validated private web API.
+**Goal:** Personal TrainerRoad MCP server (Streamable HTTP, Docker) with read tools and preview/confirm-guarded calendar write tools, built on the live-validated private web API.
 
 **Architecture:** TypeScript MCP server (@modelcontextprotocol/sdk, Streamable HTTP). A small `TrainerRoadClient` (own code, cookie auth obtained via `@dofek/trainerroad` sign-in) talks directly to `https://www.trainerroad.com/app/api/*` with the web app's headers. Tool layer normalizes the API's mixed shapes (PascalCase legacy, camel-case react-calendar, `{year,month,day}` dates, IF as percent in library payloads vs fraction in planned detail) into stable tool outputs. Writes follow preview → confirm-token → apply-once → re-read-verify; never auto-retried.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Tech: TypeScript, Node.js, official MCP SDK; transport Streamable HTTP; deployment Docker on QNAP.
+- Tech: TypeScript, Node.js, official MCP SDK; transport Streamable HTTP; deployment Docker.
 - Upstream auth is **not** OAuth: TrainerRoad web form login → `SharedTrainerRoadAuth` cookie (password-equivalent, stored only in env/secret, never logged, never committed).
 - Downstream (ChatGPT → MCP) auth: OAuth 2.1 per spec — **decision gate in Task 9** (full OAuth AS vs. static bearer for v0.1 personal use; do not silently drop it).
 - Writes are part of v0.1 but preview/confirm-guarded, applied at most once, verified by re-read. No automatic write retries. No browser/Playwright at runtime.
@@ -196,12 +196,12 @@ Dockerfile, docker-compose.example.yml, .env.example, README.md
 
 - [ ] **Step 1:** Owner picks A or B. **Step 2:** failing tests (401 without/with wrong token; OAuth metadata endpoints if A). **Step 3:** implement. **Step 4:** PASS. **Step 5:** Commit `feat: downstream MCP auth (<choice>)`.
 
-### Task 10: Docker/QNAP + README
+### Task 10: Docker + README
 
 **Files:** `Dockerfile`, `.dockerignore`, `docker-compose.example.yml`, `README.md`.
 
 - [ ] Multi-stage build (deps → tsc → runtime `node:22-alpine`, non-root user, `NODE_ENV=production`), compose example with `env_file: .env`, port mapping, `restart: unless-stopped`; no mounted secrets beyond env.
-- [ ] README: unofficial disclaimer, quickstart, env table, tool table (incl. preview/confirm semantics + ID namespaces), QNAP deploy steps, ChatGPT/OpenCode connector snippets, “writes are not idempotent” warning.
+- [ ] README: unofficial disclaimer, quickstart, env table, tool table (incl. preview/confirm semantics + ID namespaces), Docker deploy steps, ChatGPT/OpenCode connector snippets, “writes are not idempotent” warning.
 - [ ] Verify: `docker build` + run with dummy env → `/healthz` OK. Commit `feat: Docker deployment + docs`.
 
 ### Task 11: Live smoke (manual, env-gated)
@@ -218,4 +218,4 @@ Dockerfile, docker-compose.example.yml, .env.example, README.md
 - Spec coverage: all 6 original read tools (Task 5) + plan/levels/adaptations/search/details (Tasks 5–6) + all 6 write tools (Task 7) + Docker/OAuth/HTTP/repo (Tasks 1, 8–10). Browser/HAR requirement satisfied by `docs/reverse-engineering.md` live evidence instead of user-exported HARs.
 - Corrections to spec assumptions (evidence in RE doc): `@dofek/trainerroad` cannot write; `trainerroad-cli` move/replace/add endpoints are dead (404/405) — real endpoints are the legacy `calendar/plannedactivities/*` ones; upstream auth is cookie form-login, OAuth 2.1 applies only downstream.
 - Review Focus items 1–5 each map to tests in Tasks 2, 3, 5, 7.
-- Open decisions: Task 9 (A/B), QNAP public HTTPS URL/reverse-proxy for ChatGPT (deploy time), owner `.env` credentials for Task 11.
+- Open decisions: Task 9 (A/B), public HTTPS URL/reverse-proxy for ChatGPT (deploy time), owner `.env` credentials for Task 11.

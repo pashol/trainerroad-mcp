@@ -16,11 +16,11 @@ upstream_headers: {Authorization: "Bearer ${MCP_AUTH_TOKEN}"}
 
 login:
   oidc:
-    issuer: https://login.infomaniak.com
+    issuer: https://oidc.example.com  # your OIDC provider's issuer URL
     client_id: ${OIDC_CLIENT_ID}
     client_secret: ${OIDC_CLIENT_SECRET}
-    name: Infomaniak
+    name: Single sign-on
     scopes: [openid, profile, email]
-    # Infomaniak does not send preferred_username; use the sub claim.
+    # Claim that identifies the user; the example uses sub.
     user_claim: sub
     allowed_users: ["${OIDC_ALLOWED_USER}"]

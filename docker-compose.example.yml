@@ -1,7 +1,7 @@
 services:
   trainerroad-mcp:
     build: .
-    # Production (QNAP): use the published image instead of build:
+    # Production: use the published image instead of build:
     # image: ghcr.io/pashol/trainerroad-mcp:0.1.0
     env_file: .env
     environment:
@@ -20,7 +20,7 @@ services:
     volumes:
       - ./sesamcp.yaml:/config/sesamcp.yaml:ro
       - ./data:/data
-    # Only the SesaMCP port is published (behind your reverse proxy/Pangolin).
+    # Only the SesaMCP port is published (behind your HTTPS reverse proxy).
     ports:
       - "8081:8081"
     restart: unless-stopped
