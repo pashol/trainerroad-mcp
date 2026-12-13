@@ -15,19 +15,25 @@ own account only.
 
 ```
 ChatGPT / Claude / OpenCode
-        │  HTTPS (OAuth 2.1, issued by SesaMCP)
+        │  HTTPS (OAuth 2.1)
         ▼
-Reverse proxy (QNAP/nginx/Caddy) ──► SesaMCP ──► trainerroad-mcp (this repo, TypeScript)
-                                        │ OIDC              │ cookie form-login
-                                        ▼                   ▼
-                                  Infomaniak            TrainerRoad web API
+Pangolin / reverse proxy ──► trainerroad-mcp container (single image)
+                               ├─ SesaMCP (TS library, OAuth AS + proxy) :8081
+                               └─ MCP upstream (loopback only)          :3000
+                                        │ OIDC                │ JSON login
+                                        ▼                     ▼
+                                  Infomaniak             TrainerRoad web API
 ```
 
-- **This server** does no downstream OAuth itself. It listens on a private
-  port (compose network only) and optionally checks an internal bearer token.
-- **[SesaMCP](https://github.com/Marceltov/sesamcp)** (separate AGPL service,
-  Go image) sits in front in *proxy mode*, runs the OAuth authorization
-  server MCP clients expect, and signs the user in via **Infomaniak OIDC**.
+- **One image, one process.** When `SESAMCP_CONFIG` is set, the
+  [SesaMCP](https://github.com/Marceltov/sesamcp) TypeScript service
+  (`sesamcp/service`, proxy mode) runs in the same Node process in front of
+  the loopback-only MCP upstream, runs the OAuth authorization server MCP
+  clients expect, and signs the user in via **Infomaniak OIDC**. Without
+  `SESAMCP_CONFIG` the server runs standalone (loopback, optional bearer).
+- The upstream binds loopback and checks an internal bearer token that
+  SesaMCP forwards via `upstream_headers`; only the SesaMCP port (8081)
+  is published / routed by Pangolin.
 - **Upstream** TrainerRoad auth is the web login
   (`SharedTrainerRoadAuth` cookie): JSON `POST /app/api/login/login`
   (legacy form kept as fallback; the `@dofek/trainerroad` form flow broke
@@ -75,13 +81,13 @@ nearby workouts after a change — write results report the re-read
 
 ## Quickstart (local)
 
-Requires Node ≥ 22.14.
+Requires Node ≥ 26 (SesaMCP TS library requirement; Docker image is `node:26-alpine`).
 
 ```bash
 npm ci
 cp .env.example .env   # set TRAINERROAD_USERNAME / TRAINERROAD_PASSWORD
 npm run build
-node dist/index.js     # http://0.0.0.0:3000/mcp
+node dist/index.js     # http://127.0.0.1:3000/mcp (loopback by default)
 curl localhost:3000/healthz
 ```
 
@@ -110,11 +116,11 @@ plan ends, then cleanup): `npm run smoke` — see comments in
 1. Copy `.env.example` → `.env` and set:
    - `TRAINERROAD_USERNAME`, `TRAINERROAD_PASSWORD`
    - `MCP_BASE_URL` — public HTTPS URL of SesaMCP, e.g.
-     `https://trainerroad-mcp.example.org`
+     `https://mcp-tr.gggentii.ch`
    - `MCP_OAUTH_SECRET` — `openssl rand -hex 32`
    - `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_USER` (below)
-   - Optional `MCP_AUTH_TOKEN` — internal bearer; if set, also uncomment
-     `upstream_headers` in `sesamcp.yaml`.
+   - `MCP_AUTH_TOKEN` — required in Docker (non-loopback bind); SesaMCP
+     forwards it via `upstream_headers` in `sesamcp.yaml`.
 2. Register an OAuth client at Infomaniak (developer/OAuth app settings):
    - Redirect URI: `<MCP_BASE_URL>/login/callback`
    - Scopes: `openid profile email`
@@ -124,24 +130,26 @@ plan ends, then cleanup): `npm run smoke` — see comments in
    with a personal access token, or from the SesaMCP log of a first login
    attempt.
 4. `cp sesamcp.yaml.example sesamcp.yaml` and validate:
-   `docker run --rm -v ./sesamcp.yaml:/c.yaml ghcr.io/marceltov/sesamcp:0.6 sesamcp check /c.yaml`
-5. `cp docker-compose.example.yml docker-compose.yml`, put your reverse
-   proxy (HTTPS) in front of SesaMCP port 8081 → `MCP_BASE_URL`, then
-   `docker compose up -d --build`.
+   `npx sesamcp check sesamcp.yaml`
+5. `cp docker-compose.example.yml docker-compose.yml`, route your reverse
+   proxy / Pangolin (HTTPS) to the SesaMCP port 8081 → `MCP_BASE_URL`, then
+   `docker compose up -d --build` (or pull `ghcr.io/pashol/trainerroad-mcp:0.1.0`).
+   On the QNAP this service lives in the existing `mcp` stack as
+   `mcp-trainerroad`, routed by Pangolin to `mcp-trainerroad:8081`.
 6. In ChatGPT (developer mode) / Claude: add a custom MCP connector with
    URL `<MCP_BASE_URL>/mcp` and sign in (Infomaniak via SesaMCP).
 
-> The TypeScript server publishes **no port** in the compose example — it is
-> only reachable by SesaMCP inside the compose network. Do not expose it
-> directly to the internet without SesaMCP (or `MCP_AUTH_TOKEN`) in front.
+> Only the SesaMCP port (8081) is published. The MCP upstream itself binds
+> loopback inside the container and is unreachable from outside except
+> through SesaMCP + the internal bearer token.
 
 ## Environment
 
 | Variable | Required | Meaning |
 |---|---|---|
 | `TRAINERROAD_USERNAME` / `TRAINERROAD_PASSWORD` | yes | Upstream login (secret) |
-| `HOST` / `PORT` | no (`0.0.0.0:3000`) | Listen address |
-| `MCP_AUTH_TOKEN` | no | Internal bearer for `/mcp` (direct access only) |
+| `HOST` / `PORT` | no (`127.0.0.1:3000`) | Listen address; non-loopback requires `MCP_AUTH_TOKEN` |
+| `MCP_AUTH_TOKEN` | Docker: yes | Internal bearer for `/mcp` (SesaMCP forwards it) |
 | `TR_TIMEZONE` | no | IANA tz for "today" windows, e.g. `Europe/Zurich` |
 | `LOG_LEVEL` | no | `info` (default) |
 | `MCP_BASE_URL`, `MCP_OAUTH_SECRET` | SesaMCP | Public URL / OAuth store encryption secret |

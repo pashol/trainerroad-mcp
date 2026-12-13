@@ -26,7 +26,18 @@ export function fromDateOnly(d: DateOnly | null | undefined): string | null {
   const { year, month, day } = d as DateOnly;
   if (![year, month, day].every((n) => Number.isInteger(n))) return null;
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${year}-${pad(month)}-${pad(day)}`;
+  const s = `${year}-${pad(month)}-${pad(day)}`;
+  return isValidDateOnlyString(s) ? s : null;
+}
+
+/** Accepts {year,month,day} objects or ISO date/datetime strings; returns YYYY-MM-DD or null. */
+export function dateValue(v: unknown): string | null {
+  if (v && typeof v === "object") return fromDateOnly(v as DateOnly);
+  if (typeof v === "string") {
+    const s = v.slice(0, 10);
+    return isValidDateOnlyString(s) ? s : null;
+  }
+  return null;
 }
 
 export function addDays(iso: string, days: number): string {

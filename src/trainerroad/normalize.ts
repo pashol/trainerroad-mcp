@@ -1,4 +1,4 @@
-import { fromDateOnly, stripHtml } from "./dates.js";
+import { dateValue, stripHtml } from "./dates.js";
 import type { NormalizedPlannedDetail, NormalizedPlannedStub, NormalizedWorkout, Raw } from "./types.js";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -56,7 +56,7 @@ export function normalizePlannedStub(raw: Raw): NormalizedPlannedStub {
   return {
     plannedId: String(raw.id ?? ""),
     title: str(raw.title) ?? str(raw.name),
-    date: fromDateOnly(raw.date as never),
+    date: dateValue(raw.date),
     timeOfDay: raw.timeOfDay ?? null,
     tss: num(raw.tss),
     ...(num(raw.actualTss) !== null ? { actualTss: num(raw.actualTss) } : {}),
@@ -79,7 +79,7 @@ export function normalizePlannedDetail(raw: Raw): NormalizedPlannedDetail {
   return {
     plannedId: String(raw.id ?? ""),
     name: str(raw.name) ?? str(raw.title),
-    date: fromDateOnly(raw.date as never),
+    date: dateValue(raw.date),
     timeOfDay: raw.timeOfDay ?? null,
     durationSeconds: num(raw.durationInSeconds),
     manuallyCompleted: bool(raw.manuallyCompleted),
@@ -102,7 +102,7 @@ export function normalizeEvent(raw: Raw): Raw {
   return {
     eventId: String(raw.id ?? ""),
     name: str(raw.name),
-    date: fromDateOnly(raw.date as never),
+    date: dateValue(raw.date),
     timeOfDay: raw.timeOfDay ?? null,
     tss: num(raw.tss) ?? num(raw.activityTss),
     racePriority: num(raw.racePriority),
@@ -115,7 +115,7 @@ export function normalizeAnnotation(raw: Raw): Raw {
   return {
     annotationId: String(raw.id ?? ""),
     title: str(raw.title),
-    date: fromDateOnly(raw.date as never),
+    date: dateValue(raw.date),
     typeId: num(raw.typeId),
     duration: num(raw.duration),
   };
@@ -125,7 +125,7 @@ export function normalizeCompletedActivity(raw: Raw): Raw {
   return {
     activityId: num(raw.id),
     type: raw.type,
-    started: str(raw.started),
+    started: dateValue(raw.started),
     tss: num(raw.tss),
     plannedTss: num(raw.plannedTss),
     isOutside: bool(raw.isOutside),

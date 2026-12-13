@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { addDays, isValidDateOnlyString } from "../trainerroad/dates.js";
 import { ANNOTATION_TYPES, DISCIPLINES, RACE_PRIORITIES, type AnnotationArgs, type EventArgs } from "../trainerroad/writes.js";
+import { TrainerRoadApiError } from "../trainerroad/client.js";
 import type { Raw } from "../trainerroad/types.js";
 import { bool, num, str, type ToolDef, type ToolDeps } from "./shared.js";
 
@@ -51,8 +52,19 @@ function plannedIdFrom(raw: Raw | undefined): string | null {
   return typeof id === "string" ? id : null;
 }
 
+export const TOKEN_TTL_MS = 10 * 60 * 1000;
+
 export function createWriteTools(deps: ToolDeps): ToolDef[] {
   const { reads, library, writes } = deps;
+  // Single-use confirm tokens: preview registers the token; a successful
+  // apply consumes it, so replaying the same token+args cannot duplicate a
+  // write even if the apply response was lost. The store lives in deps
+  // (server-lifetime) because HTTP handling is stateless per request.
+  const tokenStore: Map<string, number> = deps.tokenStore ?? new Map();
+  const pruneTokens = () => {
+    const now = Date.now();
+    for (const [t, exp] of tokenStore) if (exp < now) tokenStore.delete(t);
+  };
 
   async function adaptation() {
     try {
@@ -77,8 +89,12 @@ export function createWriteTools(deps: ToolDeps): ToolDef[] {
     try {
       await reads.getPlannedDetail(plannedId);
       return { verification: "uncertain" as const, plannedId, note: "Planned workout still readable after delete; inspect calendar." };
-    } catch {
-      return { verification: "verified" as const, plannedId, deleted: true };
+    } catch (e) {
+      // Only a 404 proves deletion; transient/auth errors stay uncertain.
+      if (e instanceof TrainerRoadApiError && e.status === 404) {
+        return { verification: "verified" as const, plannedId, deleted: true };
+      }
+      return { verification: "uncertain" as const, plannedId, note: `Delete verification inconclusive: ${e instanceof Error ? e.message : String(e)} — re-read the calendar before assuming deletion.` };
     }
   }
 
@@ -86,10 +102,17 @@ export function createWriteTools(deps: ToolDeps): ToolDef[] {
     const plan = await buildPlan();
     const token = planToken(plan);
     const confirmToken = str(args.confirmToken);
+    pruneTokens();
     if (!confirmToken) {
-      return { status: "preview", operation: op, plan, confirmToken: token, instructions: `Call ${op} again with confirmToken="${token}" (same other arguments) to apply exactly this preview. Writes are applied at most once and never auto-retried.` };
+      tokenStore.set(token, Date.now() + TOKEN_TTL_MS);
+      return { status: "preview", operation: op, plan, confirmToken: token, instructions: `Call ${op} again with confirmToken="${token}" (same other arguments) within 10 minutes to apply exactly this preview. The token is single-use: after applying (even if the response is lost) it cannot be replayed — re-preview and re-read the calendar instead. Writes are never auto-retried.` };
     }
     if (confirmToken !== token) throw new StaleConfirmation(op);
+    const exp = tokenStore.get(token);
+    if (exp === undefined || exp < Date.now()) {
+      throw new Error("confirm token expired or already used; preview again and re-read the calendar before applying (the previous apply may already have taken effect)");
+    }
+    tokenStore.delete(token); // consume before applying: no replay, even on lost responses
     const raw = await apply(plan);
     const verificationDetail = await verify(plan, raw);
     return {
@@ -143,7 +166,12 @@ export function createWriteTools(deps: ToolDeps): ToolDef[] {
         return twoPhase("reschedule_workout", args,
           async () => {
             const d = await reads.getPlannedDetail(plannedId);
-            return { plannedId, fromDate: d.date, toDate: date, workoutId: d.workout?.workoutId ?? null, title: d.name } as Raw;
+            return {
+              plannedId, fromDate: d.date, toDate: date,
+              workoutId: d.workout?.workoutId ?? null, title: d.name,
+              manuallyCompleted: d.manuallyCompleted, recommendationReason: d.recommendationReason,
+              timeOfDay: d.timeOfDay ?? null, outside: d.workout?.isOutside ?? false,
+            } as Raw;
           },
           (plan) => writes.rescheduleWorkout(plan.plannedId as string, plan.toDate as string),
           async (plan) => verifyPlanned(plan.plannedId as string) as Promise<Raw>,
@@ -168,7 +196,7 @@ export function createWriteTools(deps: ToolDeps): ToolDef[] {
           async () => {
             const d = await reads.getPlannedDetail(plannedId);
             const metrics = await writes.getAlternateMetrics(plannedId, alternateWorkoutId);
-            return { plannedId, title: d.name, date: d.date, currentWorkoutId: d.workout?.workoutId ?? null, alternateWorkoutId, updateDuration, metricsFound: Boolean(metrics) } as Raw;
+            return { plannedId, title: d.name, date: d.date, currentWorkoutId: d.workout?.workoutId ?? null, alternateWorkoutId, updateDuration, metricsFound: Boolean(metrics), metrics: metrics ?? null } as Raw;
           },
           (plan) => writes.replaceWorkout(plan.plannedId as string, plan.alternateWorkoutId as number, plan.updateDuration as boolean),
           async (plan) => verifyPlanned(plan.plannedId as string) as Promise<Raw>,

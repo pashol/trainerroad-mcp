@@ -1,38 +1,31 @@
 services:
   trainerroad-mcp:
     build: .
-    image: trainerroad-mcp:0.1.0
+    # Production (QNAP): use the published image instead of build:
+    # image: ghcr.io/pashol/trainerroad-mcp:0.1.0
     env_file: .env
     environment:
-      HOST: "0.0.0.0"
+      # Upstream MCP binds loopback only; SesaMCP (same process) proxies it.
+      HOST: "127.0.0.1"
       PORT: "3000"
-    # No published port: only SesaMCP (same compose network) can reach it.
-    expose: ["3000"]
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/healthz"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  sesamcp:
-    image: ghcr.io/marceltov/sesamcp:0.6
-    environment:
-      # Public HTTPS URL of this service; also the OAuth issuer. Put your
-      # reverse proxy (QNAP / nginx / Caddy / Cloudflare) in front of 8081.
-      MCP_BASE_URL: ${MCP_BASE_URL}
-      MCP_OAUTH_SECRET: ${MCP_OAUTH_SECRET}
       SESAMCP_CONFIG: /config/sesamcp.yaml
+      SESAMCP_DATA: /data/oauth
+      MCP_PORT: "8081"
+      MCP_BASE_URL: ${MCP_BASE_URL:?MCP_BASE_URL must be set in .env}
+      MCP_OAUTH_SECRET: ${MCP_OAUTH_SECRET:?MCP_OAUTH_SECRET must be set in .env (openssl rand -hex 32)}
+      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:?MCP_AUTH_TOKEN must be set in .env (openssl rand -hex 32)}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
       OIDC_ALLOWED_USER: ${OIDC_ALLOWED_USER}
-      MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
     volumes:
       - ./sesamcp.yaml:/config/sesamcp.yaml:ro
-      - ./sesamcp-data:/data
+      - ./data:/data
+    # Only the SesaMCP port is published (behind your reverse proxy/Pangolin).
     ports:
       - "8081:8081"
-    depends_on:
-      trainerroad-mcp:
-        condition: service_healthy
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

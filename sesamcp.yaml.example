@@ -1,17 +1,18 @@
-# SesaMCP proxy mode: OAuth/OIDC sign-in in front of the trainerroad-mcp server.
+# SesaMCP proxy mode (integrated TS library, same process/container):
+# OAuth/OIDC sign-in in front of the loopback trainerroad-mcp upstream.
 # Copy to sesamcp.yaml and adjust. Validate with:
-#   docker run --rm -v ./sesamcp.yaml:/c.yaml ghcr.io/marceltov/sesamcp:0.6 sesamcp check /c.yaml
+#   npx sesamcp check sesamcp.yaml    (or: docker run --rm ghcr.io/pashol/trainerroad-mcp:0.1.0 sesamcp check /config/sesamcp.yaml)
 service_name: TrainerRoad
-upstream: http://trainerroad-mcp:3000/mcp
-health: http://trainerroad-mcp:3000/healthz
+upstream: http://127.0.0.1:3000/mcp
+health: http://127.0.0.1:3000/healthz
 instructions: >-
   TrainerRoad training data and calendar. Write tools are preview-first:
   call without confirmToken to preview, then again with the returned
   confirmToken to apply exactly once. Writes are never idempotent.
 
-# Optional defense in depth: if MCP_AUTH_TOKEN is set on trainerroad-mcp,
-# forward it (the compose network alone is not a secret):
-# upstream_headers: {Authorization: "Bearer ${MCP_AUTH_TOKEN:-}"}
+# Defense in depth: trainerroad-mcp requires this internal bearer token
+# on its non-loopback bind; SesaMCP forwards it (clients never see it).
+upstream_headers: {Authorization: "Bearer ${MCP_AUTH_TOKEN}"}
 
 login:
   oidc:

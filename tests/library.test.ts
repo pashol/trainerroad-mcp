@@ -52,6 +52,24 @@ describe("deriveIntervals", () => {
   });
 });
 
+describe("Library.searchWorkouts pagination", () => {
+  it("keeps paging until local filters yield enough results", async () => {
+    const row = (id: number, tss: number) => ({ id, workoutName: `W${id}`, duration: 60, tss, intensityFactor: 50, progressionId: 33 });
+    const client = {
+      requestJson: vi.fn(async (_m: string, _p: string, opts: any) => {
+        const page = opts.body.pageNumber as number;
+        return page === 0
+          ? { predicate: { totalCount: 4 }, workouts: [row(1, 10), row(2, 20)] }
+          : { predicate: { totalCount: 4 }, workouts: [row(3, 90), row(4, 95)] };
+      }),
+    } as unknown as TrainerRoadClient;
+    const reads = { resolveZoneIds: vi.fn(async () => [33]) } as unknown as Reads;
+    const lib = new Library(client, reads);
+    const out = await lib.searchWorkouts({ zones: ["Endurance"], minTss: 50, limit: 2, pageSize: 2 });
+    expect(out.workouts.map((w) => w.workoutId).sort()).toEqual([3, 4]);
+  });
+});
+
 describe("Library.searchWorkouts", () => {
   it("posts predicate, normalizes, applies local TSS filter", async () => {
     const bodies: any[] = [];

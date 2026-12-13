@@ -119,10 +119,24 @@ export class Library {
     }
     const limit = p.limit ?? 30;
     const pageSize = p.pageSize ?? Math.min(Math.max(limit, 1), 50);
-    const all: NormalizedWorkout[] = [];
+    const passesLocal = (w: NormalizedWorkout): boolean => {
+      if (p.minTss !== undefined && (w.tss === null || w.tss < p.minTss)) return false;
+      if (p.maxTss !== undefined && (w.tss === null || w.tss > p.maxTss)) return false;
+      if (p.minLevel !== undefined && (w.progressionLevel === null || w.progressionLevel < p.minLevel)) return false;
+      if (p.maxLevel !== undefined && (w.progressionLevel === null || w.progressionLevel > p.maxLevel)) return false;
+      if (p.minMinutes !== undefined && w.durationSeconds / 60 < p.minMinutes) return false;
+      if (p.maxMinutes !== undefined && w.durationSeconds / 60 > p.maxMinutes) return false;
+      if (p.outside !== undefined && w.isOutside !== p.outside) return false;
+      return true;
+    };
+    // Keep paging until the *locally filtered* result reaches the limit
+    // (an explicit page request fetches exactly that page).
+    const filtered: NormalizedWorkout[] = [];
     let totalCount = 0;
     let page = p.page ?? 0;
-    for (let fetched = 0; fetched < 5; fetched++) {
+    let rawFetched = 0;
+    const maxPages = p.page !== undefined ? 1 : 10;
+    for (let fetched = 0; fetched < maxPages; fetched++) {
       const predicate = buildSearchPredicate({ ...p, zoneIds, page, pageSize });
       const payload = await this.client.requestJson<Raw>("POST", "/app/api/workouts", {
         body: predicate,
@@ -132,30 +146,25 @@ export class Library {
       totalCount = typeof payload.predicate === "object" && payload.predicate !== null
         ? Number((payload.predicate as Raw).totalCount ?? rows.length)
         : rows.length;
-      all.push(...rows.map(normalizeWorkoutSummary));
-      if (all.length >= limit || rows.length < pageSize || page * pageSize + rows.length >= totalCount) break;
+      rawFetched += rows.length;
+      for (const w of rows.map(normalizeWorkoutSummary)) {
+        if (passesLocal(w)) filtered.push(w);
+      }
+      if (filtered.length >= limit || rows.length === 0) break;
+      if (totalCount > 0 && rawFetched >= totalCount) break;
       page++;
     }
-    let filtered = all.filter((w) => {
-      if (p.minTss !== undefined && (w.tss === null || w.tss < p.minTss)) return false;
-      if (p.maxTss !== undefined && (w.tss === null || w.tss > p.maxTss)) return false;
-      if (p.minLevel !== undefined && (w.progressionLevel === null || w.progressionLevel < p.minLevel)) return false;
-      if (p.maxLevel !== undefined && (w.progressionLevel === null || w.progressionLevel > p.maxLevel)) return false;
-      if (p.minMinutes !== undefined && w.durationSeconds / 60 < p.minMinutes) return false;
-      if (p.maxMinutes !== undefined && w.durationSeconds / 60 > p.maxMinutes) return false;
-      if (p.outside !== undefined && w.isOutside !== p.outside) return false;
-      return true;
-    });
     // Local re-sort for non-default modes (server sort names are not fully documented).
+    let result = filtered;
     if (p.sort) {
       const key = p.sort === "duration" ? "durationSeconds" : p.sort === "tss" ? "tss" : p.sort === "name" ? "name" : "progressionLevel";
-      filtered = [...filtered].sort((a, b) => {
+      result = [...filtered].sort((a, b) => {
         const av = (a as any)[key], bv = (b as any)[key];
         const cmp = typeof av === "string" ? String(av).localeCompare(String(bv)) : (av ?? 0) - (bv ?? 0);
         return p.descending ? -cmp : cmp;
       });
     }
-    return { totalCount, workouts: filtered.slice(0, limit) };
+    return { totalCount, workouts: result.slice(0, limit) };
   }
 
   async getWorkoutSummary(workoutId: number): Promise<NormalizedWorkout> {

@@ -85,6 +85,18 @@ describe("TrainerRoadClient", () => {
     expect(calls).toBe(1);
   });
 
+  it("retries the read-only POST /app/api/workouts search once on 401", async () => {
+    let calls = 0;
+    const fetchFn = vi.fn(async () => {
+      calls++;
+      return calls === 1 ? okJson({ title: "Unauthorized" }, 401) : okJson({ workouts: [], predicate: { totalCount: 0 } });
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    const out = await client.requestJson<any>("POST", "/app/api/workouts", { body: { pageNumber: 0 } });
+    expect(out.workouts).toEqual([]);
+    expect(calls).toBe(2);
+  });
+
   it("maps ProblemDetails to a typed error", async () => {
     const fetchFn = vi.fn(async () => okJson({ title: "Bad Request", detail: "nope", status: 400 }, 400)) as unknown as typeof fetch;
     const client = makeClient(fetchFn);

@@ -23,7 +23,7 @@ export function createDeps(cfg: Config): ToolDeps {
   const reads = new Reads(client);
   const library = new Library(client, reads);
   const writes = new Writes(client, reads, library);
-  return { client, reads, library, writes, timezone: cfg.timezone || undefined };
+  return { client, reads, library, writes, timezone: cfg.timezone || undefined, tokenStore: new Map() };
 }
 
 export function allToolDefs(deps: ToolDeps): ToolDef[] {

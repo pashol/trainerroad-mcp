@@ -24,12 +24,21 @@ export function loadConfig(env: Env = process.env): Config {
     throw new Error(`Invalid PORT "${portRaw}": expected an integer 1-65535`);
   }
 
+  const host = env.HOST ?? "127.0.0.1";
+  const authToken = env.MCP_AUTH_TOKEN || undefined;
+  const isLoopback = host === "localhost" || host === "::1" || host === "[::1]" || host.startsWith("127.");
+  if (!isLoopback && !authToken) {
+    throw new Error(
+      `Refusing to bind non-loopback HOST "${host}" without MCP_AUTH_TOKEN: set MCP_AUTH_TOKEN or bind 127.0.0.1`,
+    );
+  }
+
   return {
     trUsername: env.TRAINERROAD_USERNAME as string,
     trPassword: env.TRAINERROAD_PASSWORD as string,
-    host: env.HOST ?? "0.0.0.0",
+    host,
     port,
-    authToken: env.MCP_AUTH_TOKEN || undefined,
+    authToken,
     timezone: env.TR_TIMEZONE || undefined,
     logLevel: (env.LOG_LEVEL ?? "info").toLowerCase(),
   };

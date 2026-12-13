@@ -10,6 +10,8 @@ export interface ToolDeps {
   library: Library;
   writes: Writes;
   timezone?: string;
+  /** Single-use confirm-token store (token -> expiry epoch ms), server-lifetime. */
+  tokenStore?: Map<string, number>;
 }
 
 export interface ToolDef {

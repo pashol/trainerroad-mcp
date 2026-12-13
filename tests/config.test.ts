@@ -10,7 +10,7 @@ describe("loadConfig", () => {
   it("parses a full env with defaults", () => {
     const cfg = loadConfig({ TRAINERROAD_USERNAME: "u", TRAINERROAD_PASSWORD: "p" });
     expect(cfg.port).toBe(3000);
-    expect(cfg.host).toBe("0.0.0.0");
+    expect(cfg.host).toBe("127.0.0.1");
     expect(cfg.authToken).toBeUndefined();
   });
 
@@ -25,6 +25,14 @@ describe("loadConfig", () => {
       LOG_LEVEL: "debug",
     });
     expect(cfg).toMatchObject({ port: 8080, host: "127.0.0.1", authToken: "secret-token", timezone: "Europe/Zurich", logLevel: "debug" });
+  });
+
+  it("requires MCP_AUTH_TOKEN on non-loopback binds", () => {
+    expect(() =>
+      loadConfig({ TRAINERROAD_USERNAME: "u", TRAINERROAD_PASSWORD: "p", HOST: "0.0.0.0" }),
+    ).toThrow(/MCP_AUTH_TOKEN/);
+    const ok = loadConfig({ TRAINERROAD_USERNAME: "u", TRAINERROAD_PASSWORD: "p", HOST: "0.0.0.0", MCP_AUTH_TOKEN: "t" });
+    expect(ok.host).toBe("0.0.0.0");
   });
 
   it("rejects an invalid port", () => {

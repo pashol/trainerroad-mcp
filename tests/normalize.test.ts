@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizePlannedDetail, normalizePlannedStub, normalizeWorkoutSummary } from "../src/trainerroad/normalize.js";
+import { normalizeCompletedActivity, normalizePlannedDetail, normalizePlannedStub, normalizeWorkoutSummary } from "../src/trainerroad/normalize.js";
 
 describe("normalizeWorkoutSummary", () => {
   it("converts percent IF and minute duration (library payload)", () => {
@@ -33,6 +33,17 @@ describe("normalizePlannedStub", () => {
       plannedId: "p-1", title: "Muir", date: "2026-12-13", tss: 46, workoutId: 1374,
       manuallyCompleted: false, timeOfDay: null,
     });
+  });
+});
+
+describe("normalizeCompletedActivity", () => {
+  it("handles {year,month,day} started objects", () => {
+    const out = normalizeCompletedActivity({ id: 5, started: { year: 2026, month: 12, day: 10 }, tss: 73 });
+    expect(out.started).toBe("2026-12-10");
+  });
+  it("handles ISO string started timestamps", () => {
+    const out = normalizeCompletedActivity({ id: 5, started: "2026-12-10T08:30:00Z", tss: 73 });
+    expect(out.started).toBe("2026-12-10");
   });
 });
 

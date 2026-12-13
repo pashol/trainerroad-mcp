@@ -21,6 +21,7 @@ function fakeDeps(): ToolDeps {
     library: { searchWorkouts: vi.fn(async () => ({ totalCount: 0, workouts: [] })), getWorkoutSummary: vi.fn(), getWorkoutDetails: vi.fn() },
     writes: {},
     timezone: "Europe/Zurich",
+    tokenStore: new Map(),
   } as unknown as ToolDeps;
 }
 

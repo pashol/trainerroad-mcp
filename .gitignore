@@ -3,6 +3,12 @@ dist/
 .env
 .env.*
 !.env.example
+# Derived deploy files (may contain real secrets — only .example versions are tracked)
+sesamcp.yaml
+docker-compose.yml
+# Local credentials (never commit)
+s.txt
+secret.txt
 .trainerroad/
 *.har
 .superpowers/

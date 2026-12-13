@@ -18,6 +18,10 @@ describe("dates", () => {
     expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
     expect(addDays("2027-03-01", -1)).toBe("2027-02-28");
   });
+  it("fromDateOnly rejects impossible dates", () => {
+    expect(fromDateOnly({ year: 2027, month: 13, day: 1 })).toBeNull();
+    expect(fromDateOnly({ year: 2027, month: 2, day: 30 })).toBeNull();
+  });
   it("fromDateOnly tolerates null/undefined", () => {
     expect(fromDateOnly(null)).toBeNull();
     expect(fromDateOnly(undefined)).toBeNull();

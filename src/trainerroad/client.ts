@@ -227,9 +227,13 @@ export class TrainerRoadClient {
       return await this.#requestOnce<T>(method, path, opts);
     } catch (err) {
       const isAuth = err instanceof TrainerRoadApiError && (err.status === 401 || err.status === 403);
-      if (isAuth && method.toUpperCase() === "GET") {
-        // Session expired: re-sign-in once and retry reads only. Writes are
-        // never retried automatically (they are not idempotent).
+      // Read-only requests may re-login + retry once: GETs and the workout
+      // library search (POST /app/api/workouts has no side effects).
+      // Writes are never retried automatically (they are not idempotent).
+      const isReadOnlyRetry =
+        method.toUpperCase() === "GET" ||
+        (method.toUpperCase() === "POST" && path.split("?")[0] === "/app/api/workouts");
+      if (isAuth && isReadOnlyRetry) {
         await this.#ensureSession(true);
         this.#memberInfo = undefined;
         return await this.#requestOnce<T>(method, path, opts);

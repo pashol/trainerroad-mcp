@@ -62,11 +62,43 @@ describe("write tools preview/confirm", () => {
     expect(writes.scheduleWorkout).not.toHaveBeenCalled();
   });
 
-  it("reschedule preview shows from/to and preserves identity", async () => {
+  it("reschedule preview shows from/to, identity and preserved fields", async () => {
     const { deps, writes } = fakeDeps();
     const out = (await byName(deps).reschedule_workout.handler({ plannedId: "p-1", date: "2026-12-21" })) as any;
-    expect(out.plan).toMatchObject({ plannedId: "p-1", fromDate: "2026-12-20", toDate: "2026-12-21", workoutId: 1374 });
+    expect(out.plan).toMatchObject({
+      plannedId: "p-1", fromDate: "2026-12-20", toDate: "2026-12-21", workoutId: 1374,
+      manuallyCompleted: false, recommendationReason: 1, timeOfDay: null,
+    });
     expect(writes.rescheduleWorkout).not.toHaveBeenCalled();
+  });
+
+  it("confirm token is single-use: replaying an applied schedule does not write again", async () => {
+    const { deps, writes } = fakeDeps();
+    const tools = byName(deps);
+    const preview = (await tools.schedule_workout.handler({ workoutId: 524179, date: "2027-06-14" })) as any;
+    await tools.schedule_workout.handler({ workoutId: 524179, date: "2027-06-14", confirmToken: preview.confirmToken });
+    await expect(
+      tools.schedule_workout.handler({ workoutId: 524179, date: "2027-06-14", confirmToken: preview.confirmToken }),
+    ).rejects.toThrow(/already used|expired|stale/i);
+    expect(writes.scheduleWorkout).toHaveBeenCalledTimes(1);
+  });
+
+  it("delete verification is uncertain (not verified) on non-404 re-read errors", async () => {
+    const { deps, reads } = fakeDeps();
+    const tools = byName(deps);
+    const preview = (await tools.delete_workout.handler({ plannedId: "p-1" })) as any;
+    // apply rebuilds the plan (2nd detail read, OK), verifyGone re-reads (3rd, fails non-404)
+    (reads.getPlannedDetail as any)
+      .mockResolvedValueOnce({ plannedId: "p-1", name: "Muir", date: "2026-12-20", manuallyCompleted: false, recommendationReason: 1, timeOfDay: null, workout: { workoutId: 1374, name: "Muir", isOutside: false, tss: 46 } })
+      .mockRejectedValueOnce(new Error("upstream 500"));
+    const out = (await tools.delete_workout.handler({ plannedId: "p-1", confirmToken: preview.confirmToken })) as any;
+    expect(out.verification).toBe("uncertain");
+  });
+
+  it("replace preview fingerprints the alternate metrics", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(deps).replace_workout.handler({ plannedId: "p-1", alternateWorkoutId: 30178 })) as any;
+    expect(out.plan.metrics).toEqual({ "219": 0.99 });
   });
 
   it("add_event validates stress estimate and maps discipline/priority", async () => {
