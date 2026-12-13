@@ -79,19 +79,44 @@ ID namespaces matter: `plannedId` (scheduled instance) ≠ `workoutId`
 nearby workouts after a change — write results report the re-read
 `verification` and adaptation state instead of just "ok".
 
-## Quickstart (local)
+## Running locally (standalone — no Docker, no OAuth gate)
+
+The server is not tied to the QNAP/SesaMCP deployment: you can run it
+directly on your machine and point a local MCP client at it. This is the
+fastest way to develop, test tools, or use it on a desktop/laptop.
+
+| | Local standalone | Deployed (Docker + SesaMCP) |
+|---|---|---|
+| Entry | `node dist/index.js` (or `npm run dev`) | GHCR image in the `mcp` stack |
+| Bind | `127.0.0.1:3000` (loopback default) | Upstream loopback, SesaMCP on `:8081` |
+| Client auth | none needed on loopback; optional `MCP_AUTH_TOKEN` bearer | OAuth 2.1 via SesaMCP + Infomaniak OIDC |
+| Upstream auth | `TRAINERROAD_USERNAME/PASSWORD` in `.env` | same, in the stack's `.env` |
 
 Requires Node ≥ 26 (SesaMCP TS library requirement; Docker image is `node:26-alpine`).
 
 ```bash
 npm ci
-cp .env.example .env   # set TRAINERROAD_USERNAME / TRAINERROAD_PASSWORD
+cp .env.example .env   # set TRAINERROAD_USERNAME / TRAINERROAD_PASSWORD (rest may stay empty locally)
 npm run build
 node dist/index.js     # http://127.0.0.1:3000/mcp (loopback by default)
 curl localhost:3000/healthz
 ```
 
-Remote MCP client config (token only if `MCP_AUTH_TOKEN` is set):
+For development with auto-reload-style restarts use `npm run dev` (tsx) instead
+of build+start. **Do not set `SESAMCP_CONFIG` locally** unless you also want
+the OAuth gate (then `MCP_BASE_URL`/`MCP_OAUTH_SECRET`/`OIDC_*` apply as in
+Deployment below); without it the server runs standalone at `:3000/mcp`.
+Binding a non-loopback `HOST` (e.g. `0.0.0.0`) requires `MCP_AUTH_TOKEN`
+(the server refuses to start otherwise) — keep local runs on loopback.
+
+Connect a client (OpenCode example):
+
+```sh
+opencode mcp add trainerroad --url http://127.0.0.1:3000/mcp   # --global for all projects
+```
+
+Generic remote-MCP client config (add the `Authorization` header only if
+`MCP_AUTH_TOKEN` is set on the server):
 
 ```json
 {
@@ -104,6 +129,9 @@ Remote MCP client config (token only if `MCP_AUTH_TOKEN` is set):
   }
 }
 ```
+
+All 17 tools (including preview/confirm writes) work the same in local mode;
+write safety is enforced by the preview/confirm flow, not by the transport.
 
 Development: `npm test` (vitest), `npm run typecheck`, `npm run build`.
 Live smoke test (reads + a scratch write cycle on a date after your current
