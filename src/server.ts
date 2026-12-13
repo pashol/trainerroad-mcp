@@ -1,0 +1,119 @@
+import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import type { Config } from "./config.js";
+import { TrainerRoadClient } from "./trainerroad/client.js";
+import { Library } from "./trainerroad/library.js";
+import { Reads } from "./trainerroad/reads.js";
+import { Writes } from "./trainerroad/writes.js";
+import { createLibraryTools } from "./tools/library.js";
+import { createReadTools } from "./tools/reads.js";
+import type { ToolDef, ToolDeps } from "./tools/shared.js";
+import { createWriteTools } from "./tools/writes.js";
+
+export const TOOL_NAMES = [
+  "get_profile", "get_ftp", "get_calendar", "get_activities", "get_upcoming_workouts",
+  "get_training_plan", "get_training_summary", "get_progression_levels", "get_adaptations",
+  "search_workouts", "get_workout_details",
+  "schedule_workout", "reschedule_workout", "replace_workout", "delete_workout", "add_event", "add_annotation",
+] as const;
+
+export function createDeps(cfg: Config): ToolDeps {
+  const client = new TrainerRoadClient({ username: cfg.trUsername, password: cfg.trPassword });
+  const reads = new Reads(client);
+  const library = new Library(client, reads);
+  const writes = new Writes(client, reads, library);
+  return { client, reads, library, writes, timezone: cfg.timezone || undefined };
+}
+
+export function allToolDefs(deps: ToolDeps): ToolDef[] {
+  return [...createReadTools(deps), ...createLibraryTools(deps), ...createWriteTools(deps)];
+}
+
+function buildMcpServer(deps: ToolDeps): McpServer {
+  const server = new McpServer({ name: "trainerroad-mcp", version: "0.1.0" });
+  for (const def of allToolDefs(deps)) {
+    server.registerTool(
+      def.name,
+      { description: def.description, inputSchema: def.inputShape, annotations: def.annotations },
+      (async (args: Record<string, unknown>) => {
+        try {
+          const out = await def.handler(args ?? {});
+          const obj = out && typeof out === "object" ? (out as Record<string, unknown>) : { value: out };
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(out, null, 2) }],
+            structuredContent: obj,
+          };
+        } catch (e) {
+          const message = e instanceof Error ? e.message : String(e);
+          return {
+            content: [{ type: "text" as const, text: message }],
+            isError: true,
+          };
+        }
+      }) as any,
+    );
+  }
+  return server;
+}
+
+async function readBody(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  if (chunks.length === 0) return undefined;
+  const text = Buffer.concat(chunks).toString("utf8");
+  if (!text) return undefined;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
+function authorized(req: IncomingMessage, cfg: Config): boolean {
+  if (!cfg.authToken) return true;
+  const h = req.headers.authorization ?? "";
+  const token = h.toLowerCase().startsWith("bearer ") ? h.slice(7) : h;
+  return token === cfg.authToken;
+}
+
+export function createHttpApp(cfg: Config, deps: ToolDeps = createDeps(cfg)): Server {
+  const server = createHttpServer(async (req: IncomingMessage, res: ServerResponse) => {
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      if (req.method === "GET" && (url.pathname === "/healthz" || url.pathname === "/health")) {
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ ok: true, upstream: "unknown" }));
+        return;
+      }
+      if (url.pathname !== "/mcp") {
+        res.writeHead(404, { "content-type": "application/json" });
+        res.end(JSON.stringify({ error: "not found" }));
+        return;
+      }
+      if (!authorized(req, cfg)) {
+        res.writeHead(401, { "content-type": "application/json", "www-authenticate": "Bearer" });
+        res.end(JSON.stringify({ error: "unauthorized" }));
+        return;
+      }
+      const body = req.method === "POST" ? await readBody(req) : undefined;
+      const mcp = buildMcpServer(deps);
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      res.on("close", () => {
+        transport.close().catch(() => {});
+        mcp.close().catch(() => {});
+      });
+      await mcp.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch (e) {
+      if (!res.headersSent) {
+        res.writeHead(500, { "content-type": "application/json" });
+      }
+      res.end(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }));
+    }
+  });
+  return server;
+}
