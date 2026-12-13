@@ -164,3 +164,34 @@ plan ends, then cleanup): `npm run smoke` — see comments in
   custom-workout authoring are intentionally out of scope for v0.1.
 - Adaptive Training stays in charge of workout prescription; this server
   only moves/schedules what the calling model (and you, via confirm) decide.
+
+## Deployment status (QNAP, stack `mcp`)
+
+Live since 2026-12-14 as container `mcp-trainerroad`
+(`ghcr.io/pashol/trainerroad-mcp:0.1.0`, CI-built from tag `v0.1.0`) in the
+existing `mcp` stack on the QNAP. One remaining manual step per environment:
+route the public hostname through Pangolin/reverse proxy to
+`mcp-trainerroad:8081` (no extra proxy auth layer — it would break the
+OAuth redirects) and make sure the Infomaniak OAuth client has
+`<MCP_BASE_URL>/login/callback` registered as redirect URI.
+
+## Known limitations (deferred from code review)
+
+- Tool errors surface as message text only (no structured status/title/detail).
+- Standalone-mode `/healthz` always reports `upstream: "unknown"`;
+  `LOG_LEVEL` is parsed but not yet wired to all loggers.
+- Internal token comparison is not constant-time and also accepts a bare
+  token without the `Bearer ` prefix.
+- No request-body size limit (auth-gated/internal only) and no upstream
+  fetch timeout — a hung TrainerRoad response hangs the tool call.
+- `get_training_plan` resolves the current plan by date containment only
+  (not via `trainingApproachChanges`); `get_training_summary` has no
+  per-zone counts yet.
+- No MCP `delete_annotation` tool (client method exists; used by smoke).
+- Unknown zone name in `search_workouts` silently degrades to an
+  unfiltered all-zone search; the MCP schema exposes no `page` parameter.
+- `get_workout_details` swallows a failed summary fetch silently.
+- `add_event`/`add_annotation` verify via the response id only (no
+  timeline re-read, unlike the planned-workout writes).
+- Smoke script: if the plans fetch fails, its scratch-date plan-end guard
+  is bypassed (script-only, manual runs).
