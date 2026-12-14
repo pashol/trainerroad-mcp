@@ -209,6 +209,26 @@ identity provider.
 - Adaptive Training stays in charge of workout prescription; this server
   only moves/schedules what the calling model (and you, via confirm) decide.
 
+## Dependency patches (`patches/`, applied at install)
+
+ChatGPT's connector refreshes via `private_key_jwt` from many parallel workers.
+Two upstream behaviours broke that (2026-12-14): Better Auth verified client
+assertions with zero clock tolerance, so an assertion whose `nbf` was a
+fraction of a second ahead of the server clock (normal NTP skew) failed; and
+SesaMCP rotated refresh tokens with no reuse grace window, so a parallel
+worker's second presentation killed the token family. `patch-package` patches
+(both applied by the `postinstall` script, also in the Docker build):
+
+- `@better-auth/oauth-provider`: `clockTolerance: 30` in client-assertion
+  verification (`exp` is still checked strictly afterwards, `jti` single-use
+  is unchanged).
+- `sesamcp`: access tokens live 3600 s instead of 600 s, and
+  `refreshTokenReuseInterval: 30` returns the same token response to a
+  within-seconds replay of a just-rotated refresh token.
+
+`tests/deps-patches.test.ts` guards these values in the installed
+dependencies; a dependency update that drops a patch fails loudly at install.
+
 ## Known limitations (deferred from code review)
 
 - Tool errors surface as message text only (no structured status/title/detail).
