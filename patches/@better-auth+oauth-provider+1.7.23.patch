@@ -1,0 +1,14 @@
+diff --git a/node_modules/@better-auth/oauth-provider/dist/authorize-Bpk2s6kk.mjs b/node_modules/@better-auth/oauth-provider/dist/authorize-Bpk2s6kk.mjs
+index efb7708..b1e1dc4 100644
+--- a/node_modules/@better-auth/oauth-provider/dist/authorize-Bpk2s6kk.mjs
++++ b/node_modules/@better-auth/oauth-provider/dist/authorize-Bpk2s6kk.mjs
+@@ -4256,7 +4256,8 @@ async function verifyClientAssertion(ctx, opts, clientAssertion, clientAssertion
+ 		issuer: clientId,
+ 		subject: clientId,
+ 		audience: acceptedAudiences,
+-		algorithms: ALGORITHMS_LIST
++		algorithms: ALGORITHMS_LIST,
++		clockTolerance: 30
+ 	};
+ 	let payload;
+ 	try {

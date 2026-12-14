@@ -1,6 +1,6 @@
 {
   "name": "trainerroad-mcp",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Unofficial personal TrainerRoad MCP server (Streamable HTTP) with preview/confirm-guarded calendar writes",
   "type": "module",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "trainerroad-mcp": "dist/index.js"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -32,6 +33,7 @@
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "patch-package": "^8.0.1",
     "tsx": "^4.19.0",
     "typescript": "^5.9.0",
     "vitest": "^3.2.0"
