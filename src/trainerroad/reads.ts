@@ -1,3 +1,4 @@
+import { decodeActivityDetails, type DecodedActivity } from "./activity.js";
 import type { TrainerRoadClient } from "./client.js";
 import { normalizePlannedDetail } from "./normalize.js";
 import type { NormalizedPlannedDetail, Raw, Timeline } from "./types.js";
@@ -63,6 +64,16 @@ export class Reads {
 
   async getPlannedDetail(plannedId: string): Promise<NormalizedPlannedDetail> {
     return normalizePlannedDetail(await this.getPlannedDetailRaw(plannedId));
+  }
+
+  async getActivityDetails(activityId: number): Promise<DecodedActivity> {
+    const bytes = await this.client.requestBytes("GET", `/app/api/activities/${encodeURIComponent(String(activityId))}`, {
+      headers: {
+        accept: "application/vnd.trainerroad.activity-details+bin;v=2, application/vnd.trainerroad.activity-details+bin;q=0.95, application/json;q=0.9",
+        "trainerroad-jsonformat": "camel-case",
+      },
+    });
+    return decodeActivityDetails(bytes);
   }
 
   async getAllPlans(): Promise<Raw[]> {

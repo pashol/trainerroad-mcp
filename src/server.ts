@@ -14,6 +14,7 @@ import { createWriteTools } from "./tools/writes.js";
 export const TOOL_NAMES = [
   "get_profile", "get_ftp", "get_calendar", "get_activities", "get_upcoming_workouts",
   "get_training_plan", "get_training_summary", "get_progression_levels", "get_adaptations",
+  "get_activity_details", "get_activity_streams", "get_activity_intervals",
   "search_workouts", "get_workout_details",
   "schedule_workout", "reschedule_workout", "replace_workout", "delete_workout", "add_event", "add_annotation",
 ] as const;
@@ -31,7 +32,7 @@ export function allToolDefs(deps: ToolDeps): ToolDef[] {
 }
 
 function buildMcpServer(deps: ToolDeps): McpServer {
-  const server = new McpServer({ name: "trainerroad-mcp", version: "0.1.0" });
+  const server = new McpServer({ name: "trainerroad-mcp", version: "0.2.0" });
   for (const def of allToolDefs(deps)) {
     server.registerTool(
       def.name,

@@ -46,7 +46,7 @@ Reverse proxy ──► trainerroad-mcp container (single image)
   container and checks an internal bearer token forwarded by SesaMCP
   (`upstream_headers`).
 
-## Tools (17)
+## Tools (20)
 
 Read-only:
 
@@ -63,6 +63,9 @@ Read-only:
 | `get_adaptations` | Adaptive Training recalculation state (`settled/pending/failed`) |
 | `search_workouts` | Library search: text, zone, duration, TSS/level, indoor/outdoor |
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
+| `get_activity_details` | Completed activity: name, duration, NP, FTP, planned TSS + computed stats |
+| `get_activity_streams` | Per-second series (power/HR/cadence/target/…), channel filter + downsampling |
+| `get_activity_intervals` | Per-interval planned-vs-actual (watts, target, NP, HR, cadence, pauses) |
 
 Writes — **preview-first**: call without `confirmToken` to get a preview and
 a single-use token (10 min TTL), then call again with the token to apply
@@ -134,7 +137,7 @@ Generic remote-MCP client config (add the `Authorization` header only if
 }
 ```
 
-All 17 tools (including preview/confirm writes) work the same in local mode;
+All 20 tools (including preview/confirm writes) work the same in local mode;
 write safety is enforced by the preview/confirm flow, not by the transport.
 
 Development: `npm test` (vitest), `npm run typecheck`, `npm run build`.

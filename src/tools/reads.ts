@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { computeActivityStats, computeIntervalStats, type ActivityPoint } from "../trainerroad/activity.js";
 import { addDays, fromDateOnly, todayIso } from "../trainerroad/dates.js";
 import { normalizeAnnotation, normalizeCompletedActivity, normalizeEvent, normalizePlannedStub } from "../trainerroad/normalize.js";
 import type { Raw } from "../trainerroad/types.js";
@@ -11,6 +12,15 @@ const KNOWN_ZONES: Record<number, string> = {
 const dateLike = (v: unknown): string =>
   fromDateOnly(v as never) ??
   (typeof v === "string" ? v.slice(0, 10) : "");
+
+const STREAM_CHANNELS = ["watts", "heartRate", "cadence", "fractionalCadence", "workout", "target", "speed", "elevationInMeters", "latitude", "longitude", "grade", "distance"] as const;
+type StreamChannel = (typeof STREAM_CHANNELS)[number];
+
+const activityIdArg = (args: Record<string, unknown>): number => {
+  const id = num(args.activityId);
+  if (id === undefined || !Number.isInteger(id) || id <= 0) throw new Error("activityId (positive integer from get_activities) is required");
+  return id;
+};
 
 export function createReadTools(deps: ToolDeps): ToolDef[] {
   const { client, reads } = deps;
@@ -225,6 +235,75 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
           out.pendingAiFtpChange = tl.pendingAiFtpChange;
         }
         return out;
+      },
+    },
+    {
+      name: "get_activity_details",
+      description: "Completed activity by activityId (from get_activities): workout name, duration, reported Normalized Power, FTP at ride, planned TSS, indoor/outdoor, power meter, plus stats computed from the per-second stream (avg/max watts, calculated NP, kJ, avg/max HR & cadence when present).",
+      inputShape: {
+        activityId: z.number().int().positive().describe("Completed activity id (from get_activities)"),
+      },
+      annotations: { readOnlyHint: true },
+      handler: async (args) => {
+        const decoded = await reads.getActivityDetails(activityIdArg(args));
+        const s = decoded.summary;
+        return {
+          activityId: s.id ?? null,
+          name: s.name ?? null,
+          workoutId: s.workoutId ?? null,
+          date: s.date ?? null,
+          dateUtc: s.dateUtc ?? null,
+          durationSeconds: s.durationSeconds ?? null,
+          isOutside: s.isOutside ?? null,
+          isExternal: s.isExternal ?? null,
+          normalizedPower: s.normalizedPower ?? null,
+          plannedTss: s.plannedTss ?? null,
+          ftp: s.ftp ?? null,
+          powerMeterName: s.powerMeterName ?? null,
+          endingPause: decoded.endingPause,
+          stats: computeActivityStats(decoded.points),
+        };
+      },
+    },
+    {
+      name: "get_activity_streams",
+      description: "Per-second time series for a completed activity (activityId from get_activities). Filter channels (default: watts, heartRate, cadence, target, workout, speed) and downsample with sampleEverySeconds. Null values are omitted per point.",
+      inputShape: {
+        activityId: z.number().int().positive().describe("Completed activity id (from get_activities)"),
+        channels: z.array(z.enum(STREAM_CHANNELS)).optional().describe("Channels to return"),
+        sampleEverySeconds: z.number().int().positive().optional().describe("Downsample: keep every Nth second (default 1)"),
+      },
+      annotations: { readOnlyHint: true },
+      handler: async (args) => {
+        const activityId = activityIdArg(args);
+        const decoded = await reads.getActivityDetails(activityId);
+        const requested = (Array.isArray(args.channels) && args.channels.length ? args.channels : ["watts", "heartRate", "cadence", "target", "workout", "speed"]) as StreamChannel[];
+        const channels = requested.filter((c) => (STREAM_CHANNELS as readonly string[]).includes(c));
+        const step = Math.max(1, Math.floor(num(args.sampleEverySeconds) ?? 1));
+        const kept = decoded.points.filter((_, i) => i % step === 0);
+        const streams = kept.map((p: ActivityPoint) => {
+          const row: Record<string, unknown> = { tick: p.tick, recordedSecond: p.recordedSecond };
+          for (const c of channels) {
+            const v = p[c];
+            if (typeof v === "number" && Number.isFinite(v)) row[c] = v;
+          }
+          return row;
+        });
+        return { activityId, sampleEverySeconds: step, channels, pointCount: streams.length, totalPoints: decoded.points.length, streams };
+      },
+    },
+    {
+      name: "get_activity_intervals",
+      description: "Interval-by-interval planned-vs-actual for a completed activity (activityId from get_activities): duration, avg/max watts, planned (target) and prescribed (workout) avg watts, NP, HR, cadence, paused seconds per summary interval.",
+      inputShape: {
+        activityId: z.number().int().positive().describe("Completed activity id (from get_activities)"),
+      },
+      annotations: { readOnlyHint: true },
+      handler: async (args) => {
+        const activityId = activityIdArg(args);
+        const decoded = await reads.getActivityDetails(activityId);
+        const intervals = Array.isArray(decoded.summary.intervals) ? decoded.summary.intervals : [];
+        return { activityId, name: decoded.summary.name ?? null, intervalCount: intervals.length, intervals: computeIntervalStats(intervals as never, decoded.points) };
       },
     },
   ];

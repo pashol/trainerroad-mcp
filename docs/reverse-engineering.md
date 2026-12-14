@@ -70,6 +70,44 @@ return 400 ProblemDetails. Query-param variants do not work.
 | `GET /app/api/calendar/{memberId}/ff-progress` | `{pending, failed, failureReason, ...}` adaptation/recalculation status |
 | `GET /app/api/weight-history/{memberId}/all` | weight records |
 | `GET /app/api/workouts/workout-profiles-by-zone` | zones (Endurance 33, SweetSpot 84, Tempo 16, Threshold 83, VO2Max 85, Anaerobic 79, Sprint 41) with profile options |
+| `GET /app/api/activities/{activityId}` (`Accept: application/vnd.trainerroad.activity-details+bin;v=2`, `trainerroad-jsonformat: camel-case`) | **binary** completed-activity payload (live-validated 2026-12-14): `TRAD` magic + u32le summary-JSON length + camelCase summary JSON (name, duration, normalizedPower, ftp, workoutId, intervals, …; `dataPoints` empty in this variant) + `TRCD` chart-columns blob (below). Without the `trainerroad-jsonformat` header the same Accept returns the summary as plain PascalCase JSON with empty `DataPoints` — streams exist only in the binary variant |
+| `GET /app/api/react-calendar/{memberId}/activities` (header `ids`) | full completed-activity rows incl. `name`, `workout{id,name}`, `durationInSeconds`, `tss`, `plannedTss` (via `associatedPlannedActivity`), `kj`, `intensityFactor`, devices — already used by `get_activities` via timeline stubs plus this batch endpoint |
+| `GET /app/api/activities/{activityId}/levels` | `{performance, prescribed}` zone levels for the ride |
+| `GET /app/api/workout-information?ids={workoutId}` | library summary for a completed ride's workoutId (name, duration, planned TSS/IF/kJ in JSON) |
+
+### Binary activity payload (`activity-details+bin` v2)
+
+Validated live 2026-12-14 against the web app's own decoder in
+`boot-shared-*.js` (activities `448651652` indoor TR workout, `445717785`
+no-plan indoor, `439610355` outdoor). Layout after the `TRAD` prefix
+(8-byte header, then summary JSON):
+
+```
+TRCD chart-columns (32-byte header, little-endian):
+  u32 magic "TRCD" | u16 version (1|2) | u16 flags | i32 rowCount |
+  u32 columnMask | i32 endingPause.first? | i32 endingPause.count? | f64 timeBaseMs
+  flags: 1 endingPause present | 2 tick==index | 4 recordedSecond==tick | 8 time=Int32 ms offsets (else Float64 epoch ms)
+```
+
+Columns are **column-major** in fixed order — Float64 columns first
+(time?, workout, fractionalCadence, target, speed, elevation, latitude,
+longitude, grade, distance), then Int32 (time?, tick?, recordedSecond?,
+watts, heartRate, cadence), then Uint8 (isUnriddenPlanFill, status,
+isHeartRateFilled). Column bits: time 1, workout 2, tick 4,
+isUnriddenPlanFill 8, recordedSecond 16, watts 32, heartRate 64,
+cadence 128, fractionalCadence 256, target 512, speed 1024, elevation
+2048, latitude 4096, longitude 8192, grade 16384, distance 32768,
+status 65536, isHeartRateFilled 131072. Version 1 allows bits < 2^17,
+version 2 < 2^18. Int32 sentinel `-2147483648` and Float64 `NaN` mean
+null. Status enum: 0 none, 1 injected, 2 paused.
+
+Verified decodings (consumed == total bytes, values match the web UI):
+indoor ride: avg 139.4 W / max 192 W / NP~140 / cadence avg 90.1 (ui 140/192/141/90), kJ 628, HR column absent (UI shows `---`); interval
+NP in the UI differs by ≤2 W from a locally computed 30 s rolling NP, so
+interval NP is reported as locally calculated. Outdoor ride adds
+distance/elevation/lat/lon/grade/speed columns; no HR column there either
+on this account. Implemented in `src/trainerroad/activity.ts`; tools
+`get_activity_details`, `get_activity_streams`, `get_activity_intervals`.
 
 ### Workout search predicate (`POST /app/api/workouts`)
 

@@ -103,6 +103,42 @@ describe("TrainerRoadClient", () => {
     await expect(client.getMemberInfo()).rejects.toMatchObject({ status: 400, title: "Bad Request" });
   });
 
+  it("requestBytes returns raw bytes, applies header overrides, and can delete a default header", async () => {
+    const seen: Headers[] = [];
+    const fetchFn = vi.fn(async (_url: any, init: any) => {
+      seen.push(new Headers(init.headers));
+      return new Response(new Uint8Array([0x54, 0x52, 0x41, 0x44, 1, 2, 3]), {
+        status: 200,
+        headers: { "content-type": "application/vnd.trainerroad.activity-details+bin" },
+      });
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    const bytes = await client.requestBytes("GET", "/app/api/activities/42", {
+      headers: {
+        accept: "application/vnd.trainerroad.activity-details+bin;v=2",
+        "trainerroad-jsonformat": null,
+      },
+    });
+    expect(bytes).toBeInstanceOf(Uint8Array);
+    expect([...bytes]).toEqual([0x54, 0x52, 0x41, 0x44, 1, 2, 3]);
+    expect(seen[0].get("accept")).toBe("application/vnd.trainerroad.activity-details+bin;v=2");
+    expect(seen[0].get("trainerroad-jsonformat")).toBeNull();
+  });
+
+  it("requestBytes re-signs-in and retries a GET on 401", async () => {
+    let calls = 0;
+    const fetchFn = vi.fn(async () => {
+      calls++;
+      return calls === 1
+        ? okJson({ title: "Unauthorized" }, 401)
+        : new Response(new Uint8Array([9, 8]), { status: 200, headers: { "content-type": "application/octet-stream" } });
+    }) as unknown as typeof fetch;
+    const client = makeClient(fetchFn);
+    const bytes = await client.requestBytes("GET", "/app/api/activities/42");
+    expect([...bytes]).toEqual([9, 8]);
+    expect(calls).toBe(2);
+  });
+
   it("does not retry a GET twice on persistent 401", async () => {
     let calls = 0;
     const fetchFn = vi.fn(async () => {

@@ -40,6 +40,11 @@ function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
       { id: 33, name: "Endurance" },
       { id: 85, name: "VO2Max" },
     ]),
+    getActivityDetails: vi.fn(async () => ({
+      summary: { id: 9001, name: "Collins -1", workoutId: 388027, durationSeconds: 4, date: "2026-12-12T09:37:20", ftp: 230, normalizedPower: 141, plannedTss: 47, isOutside: false, powerMeterName: "Wahoo", intervals: [{ id: 1, title: "E1", startTick: 0, endTick: 2, isCustom: false }, { id: 2, title: "E2", startTick: 2, endTick: 4, isCustom: false }] },
+      endingPause: null,
+      points: [0, 1, 2, 3].map((tick) => ({ tick, recordedSecond: tick, timeMs: 1797064640000 + tick * 1000, watts: [100, 120, 200, 220][tick], heartRate: null, cadence: 80 + tick, fractionalCadence: null, workout: [110, 130, 210, 230][tick], target: [110, 130, 210, 230][tick], speed: 18, elevationInMeters: null, latitude: null, longitude: null, grade: null, distance: null, status: tick === 3 ? 2 : 0, isUnriddenPlanFill: false, isHeartRateFilled: false })),
+    })),
     ...overrides,
   };
   const deps = {
@@ -102,6 +107,36 @@ describe("read tools", () => {
     expect(out.completedCount).toBe(2);
     expect(out.completedTss).toBe(119);
     expect(out.plannedCount).toBe(2);
+  });
+
+  it("get_activity_details returns summary + computed stats (no per-second stream)", async () => {
+    const { deps, reads } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_activity_details.handler({ activityId: 9001 })) as any;
+    expect(reads.getActivityDetails).toHaveBeenCalledWith(9001);
+    expect(out).toMatchObject({ activityId: 9001, name: "Collins -1", workoutId: 388027, durationSeconds: 4, normalizedPower: 141, ftp: 230, isOutside: false });
+    expect(out.stats.avgWatts).toBeCloseTo(160, 6);
+    expect(out.stats.maxWatts).toBe(220);
+    expect(out.stats.pausedSeconds).toBe(1);
+    expect(out.points).toBeUndefined();
+  });
+
+  it("get_activity_intervals compares actual vs planned per interval", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_activity_intervals.handler({ activityId: 9001 })) as any;
+    expect(out.intervals).toHaveLength(2);
+    expect(out.intervals[0]).toMatchObject({ title: "E1", durationSeconds: 2 });
+    expect(out.intervals[0].avgWatts).toBeCloseTo(110, 6);
+    expect(out.intervals[0].plannedAvgWatts).toBeCloseTo(120, 6);
+    expect(out.intervals[1].pausedSeconds).toBe(1);
+  });
+
+  it("get_activity_streams filters channels and downsamples", async () => {
+    const { deps } = fakeDeps();
+    const out = (await byName(createReadTools(deps)).get_activity_streams.handler({ activityId: 9001, channels: ["watts", "cadence"], sampleEverySeconds: 2 })) as any;
+    expect(out.pointCount).toBe(2);
+    expect(out.streams[0]).toEqual({ tick: 0, recordedSecond: 0, watts: 100, cadence: 80 });
+    expect(out.streams[1].watts).toBe(200);
+    expect(out.streams[0]).not.toHaveProperty("target");
   });
 
   it("get_activities limits results", async () => {

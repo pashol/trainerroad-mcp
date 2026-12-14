@@ -146,7 +146,8 @@ export interface MemberInfo {
 
 export interface RequestOptions {
   body?: unknown;
-  headers?: Record<string, string>;
+  /** Header overrides; a `null` value deletes the default header (e.g. trainerroad-jsonformat). */
+  headers?: Record<string, string | null>;
   refererPath?: string;
 }
 
@@ -242,7 +243,24 @@ export class TrainerRoadClient {
     }
   }
 
-  async #requestOnce<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
+  /** Raw-byte GET (or other read) for binary payloads such as activity-details+bin. Same once-only 401 retry as requestJson. */
+  async requestBytes(method: string, path: string, opts: RequestOptions = {}): Promise<Uint8Array> {
+    await this.#ensureSession();
+    try {
+      return await this.#requestOnce(method, path, opts, true) as Uint8Array;
+    } catch (err) {
+      const isAuth = err instanceof TrainerRoadApiError && (err.status === 401 || err.status === 403);
+      const isReadOnlyRetry = method.toUpperCase() === "GET";
+      if (isAuth && isReadOnlyRetry) {
+        await this.#ensureSession(true);
+        this.#memberInfo = undefined;
+        return await this.#requestOnce(method, path, opts, true) as Uint8Array;
+      }
+      throw err;
+    }
+  }
+
+  async #requestOnce<T>(method: string, path: string, opts: RequestOptions, asBytes = false): Promise<T> {
     const url = `${TRAINERROAD_BASE}${path}`;
     const refererPath = opts.refererPath ?? (this.#username ? `/app/calendar/${this.#username}` : "/app/calendar");
     const headers: Record<string, string> = {
@@ -252,16 +270,21 @@ export class TrainerRoadClient {
       "tr-cache-control": method.toUpperCase() === "GET" ? "use-cache" : "no-cache",
       referer: `${TRAINERROAD_BASE}${refererPath}`,
       ...(this.#username ? { "x-trainerroad-username": this.#username } : {}),
-      ...(opts.headers ?? {}),
     };
+    for (const [k, v] of Object.entries(opts.headers ?? {})) {
+      for (const existing of Object.keys(headers)) {
+        if (existing.toLowerCase() === k.toLowerCase()) delete headers[existing];
+      }
+      if (v !== null) headers[k] = v;
+    }
     const init: RequestInit = { method: method.toUpperCase(), headers };
     if (opts.body !== undefined) {
       headers["Content-Type"] = "application/json";
       init.body = JSON.stringify(opts.body);
     }
     const res = await this.#fetchFn(url, init);
-    const text = await res.text();
     if (!res.ok) {
+      const text = await res.text().catch(() => "");
       let title: string | undefined;
       let detail: string | undefined;
       try {
@@ -273,6 +296,8 @@ export class TrainerRoadClient {
       }
       throw new TrainerRoadApiError(res.status, `TrainerRoad API error (${res.status}) for ${method.toUpperCase()} ${path}${title ? `: ${title}` : ""}${detail ? ` — ${detail}` : ""}`, { title, detail, path });
     }
+    if (asBytes) return new Uint8Array(await res.arrayBuffer()) as T;
+    const text = await res.text();
     if (!text) return undefined as T;
     return JSON.parse(text) as T;
   }
