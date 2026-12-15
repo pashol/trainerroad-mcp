@@ -61,6 +61,8 @@ describe("http server", () => {
       params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "test", version: "1" } },
     });
     expect(init.status).toBe(200);
+    const { readFileSync } = await import("node:fs");
+    expect(init.json.result.serverInfo.version).toBe(JSON.parse(readFileSync("package.json", "utf8")).version);
     const list = await rpc(base, { jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
     expect(list.status).toBe(200);
     const names = (list.json.result.tools as any[]).map((t) => t.name);

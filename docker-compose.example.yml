@@ -2,7 +2,7 @@ services:
   trainerroad-mcp:
     build: .
     # Production: use the published image instead of build:
-    # image: ghcr.io/pashol/trainerroad-mcp:0.1.0
+    # image: ghcr.io/pashol/trainerroad-mcp:0.3.0
     env_file: .env
     environment:
       # Upstream MCP binds loopback only; SesaMCP (same process) proxies it.

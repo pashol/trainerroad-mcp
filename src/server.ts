@@ -1,4 +1,5 @@
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Config } from "./config.js";
@@ -33,7 +34,8 @@ export function allToolDefs(deps: ToolDeps): ToolDef[] {
 }
 
 function buildMcpServer(deps: ToolDeps): McpServer {
-  const server = new McpServer({ name: "trainerroad-mcp", version: "0.2.0" });
+  const { version } = createRequire(import.meta.url)("../package.json");
+  const server = new McpServer({ name: "trainerroad-mcp", version });
   for (const def of allToolDefs(deps)) {
     server.registerTool(
       def.name,
