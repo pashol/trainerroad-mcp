@@ -28,7 +28,8 @@ function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
         { id: 1, date: { year: 2026, month: 10, day: 1 }, value: 230 },
         { id: 2, date: { year: 2026, month: 12, day: 7 }, value: 251 },
       ],
-      trainingApproachChanges: [],
+      rlGlStatuses: [{ date: "2026-11-30", color: 1 }, { date: { year: 2026, month: 12, day: 1 }, color: 0, source: 2, debugValues: { load: 12 } }],
+      trainingApproachChanges: [{ date: "2026-12-31T12:00:00", approach: 0, adaptationSettings: { setting: 3 } }, { date: "2027-01-01" }],
       pendingAiFtpChange: null,
     })),
     getAllPlans: vi.fn(async () => [
@@ -62,6 +63,57 @@ const byName = (tools: ReturnType<typeof createReadTools>) => Object.fromEntries
 
 describe("read tools", () => {
   const detail = (summary: object) => decodeActivityDetails(new TextEncoder().encode(JSON.stringify(summary)));
+  it("restricts recovery and approach history to inclusive local dates", async () => {
+    const tools = byName(createReadTools(fakeDeps().deps));
+    const args = { start: "2026-12-01", end: "2026-12-31" };
+    expect(await tools.get_recovery_status.handler(args)).toMatchObject({
+      count: 1, statuses: [{ date: args.start, color: 0, source: 2, debugValues: { load: 12 } }],
+    });
+    expect(await tools.get_training_approach_history.handler(args)).toMatchObject({
+      count: 1, changes: [{ date: args.end, approach: 0, adaptationSettings: { setting: 3 } }],
+    });
+  });
+
+  it("exposes selected ride metadata without external links or device identifiers", async () => {
+    const { deps } = fakeDeps({ getActivityDetails: async () => detail({
+      ExcludeFromTrAi: false, IsVirtual: true, WorkoutGoalDescription: "goal",
+      MatchedActivity: { PlannedActivityId: "p", RecommendationReason: 27, Metrics: { power: 220 } },
+      Devices: [{ Id: "private", ManufacturerName: "ACME", IsRecorder: true }],
+      SyncModels: [{ Identifier: "private", Url: "private", IntegrationId: 2, IsError: false }],
+      SourceWorkouts: [{ sourceUrl: "private", source: 1 }],
+      dataPoints: [{ tick: 0, isHeartRateFilled: true, isUnriddenPlanFill: true }],
+    }) });
+    const tools = byName(createReadTools(deps));
+    const out = await tools.get_activity_details.handler({ activityId: 1 });
+    expect(out).toMatchObject({
+      excludeFromTrAi: false, isVirtual: true, workoutGoalDescription: "goal",
+      matchedActivity: { plannedActivityId: "p", recommendationReason: 27, metrics: { power: 220 } },
+      devices: [{ manufacturerName: "ACME", isRecorder: true }],
+      syncModels: [{ integrationId: 2, isError: false }], sourceWorkouts: [{ source: 1 }],
+      dataQuality: { heartRateFilledPoints: 1, unriddenPlanFillPoints: 1 },
+    });
+    expect(JSON.stringify(out)).not.toContain("private");
+    expect(await tools.get_activity_streams.handler({ activityId: 1, channels: ["isHeartRateFilled", "isUnriddenPlanFill"] }))
+      .toMatchObject({ streams: [{ isHeartRateFilled: true, isUnriddenPlanFill: true }] });
+  });
+
+  it("returns bounded surveys with separate notes and reasons", async () => {
+    const { deps } = fakeDeps({ getActivityDetails: async () => detail({ notes: "ride", surveyResponse: { rpe: 2 } }) });
+    const tool = byName(createReadTools(deps)).get_activity_surveys;
+    const args = { start: "2026-12-01", end: "2026-12-31", limit: 1 };
+    expect(await tool.handler(args)).toMatchObject({ count: 1, hasMore: true,
+      activities: [{ activityId: 9002, notes: "ride", survey: { rpe: "Moderate" } }] });
+  });
+
+  it("keeps a single-day activity query within the requested date when the timeline requires a wider window", async () => {
+    const { deps, reads } = fakeDeps();
+    const out = await byName(createReadTools(deps)).get_activities.handler({
+      start: "2026-12-10", end: "2026-12-10", includeRpe: true,
+    });
+    expect(reads.getTimeline).toHaveBeenCalledWith("2026-12-10", "2026-12-11");
+    expect(out).toMatchObject({ count: 1, activities: [{ activityId: 9001 }] });
+    expect(reads.getActivityDetails).toHaveBeenCalledTimes(1);
+  });
 
   it("reports effort separately from follow-up reasons, survey text and notes", async () => {
     const { deps } = fakeDeps({ getActivityDetails: async () => detail({

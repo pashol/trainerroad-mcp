@@ -9,6 +9,7 @@ export interface Timeline {
   annotations: Raw[];
   fitnessThresholds: Raw[];
   trainingApproachChanges: Raw[];
+  rlGlStatuses: Raw[];
   pendingAiFtpChange: Raw | null;
   start?: string;
   end?: string;

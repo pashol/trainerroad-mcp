@@ -27,11 +27,11 @@ describe("normalizePlannedStub", () => {
   it("maps timeline stub fields", () => {
     const out = normalizePlannedStub({
       id: "p-1", title: "Muir", date: { year: 2026, month: 12, day: 13 }, tss: 46,
-      workoutId: 1374, manuallyCompleted: false, type: 0,
+      workoutId: 1374, manuallyCompleted: false, type: 0, adaptationReason: 0, isOpener: false, status: 2,
     });
     expect(out).toEqual({
       plannedId: "p-1", title: "Muir", date: "2026-12-13", tss: 46, workoutId: 1374,
-      manuallyCompleted: false, timeOfDay: null,
+      manuallyCompleted: false, timeOfDay: null, type: 0, adaptationReason: 0, isOpener: false, status: 2,
     });
   });
 });

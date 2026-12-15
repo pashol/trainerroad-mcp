@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { computeActivityStats, computeIntervalStats, normalizeSurvey, type ActivityPoint } from "../trainerroad/activity.js";
-import { addDays, fromDateOnly, todayIso } from "../trainerroad/dates.js";
-import { normalizeAnnotation, normalizeCompletedActivity, normalizeEvent, normalizePlannedStub } from "../trainerroad/normalize.js";
+import { addDays, dateValue, fromDateOnly, todayIso } from "../trainerroad/dates.js";
+import { activityMetadata, normalizeAnnotation, normalizeCompletedActivity, normalizeEvent, normalizePlannedStub, selectFields } from "../trainerroad/normalize.js";
 import type { Raw } from "../trainerroad/types.js";
 import { bool, num, str, type ToolDef, type ToolDeps } from "./shared.js";
 
@@ -13,7 +13,7 @@ const dateLike = (v: unknown): string =>
   fromDateOnly(v as never) ??
   (typeof v === "string" ? v.slice(0, 10) : "");
 
-const STREAM_CHANNELS = ["watts", "heartRate", "cadence", "fractionalCadence", "workout", "target", "speed", "elevationInMeters", "latitude", "longitude", "grade", "distance"] as const;
+const STREAM_CHANNELS = ["watts", "heartRate", "cadence", "fractionalCadence", "workout", "target", "speed", "elevationInMeters", "latitude", "longitude", "grade", "distance", "timeMs", "status", "isHeartRateFilled", "isUnriddenPlanFill"] as const;
 type StreamChannel = (typeof STREAM_CHANNELS)[number];
 
 const activityIdArg = (args: Record<string, unknown>): number => {
@@ -25,8 +25,76 @@ const activityIdArg = (args: Record<string, unknown>): number => {
 export function createReadTools(deps: ToolDeps): ToolDef[] {
   const { client, reads } = deps;
   const today = () => todayIso(new Date(), deps.timezone);
+  const windowShape = {
+    start: z.string().date().describe("First day YYYY-MM-DD inclusive"),
+    end: z.string().date().describe("Last day YYYY-MM-DD inclusive"),
+  };
+  const windowTimeline = async (args: Raw) => {
+    const start = args.start as string, end = args.end as string;
+    if (start > end) throw new Error("start must not be after end");
+    // Timeline can include history outside the requested window.
+    const timeline = await reads.getTimeline(start, start === end ? addDays(end, 1) : end);
+    const inWindow = (date: string | null) => date !== null && date >= start && date <= end;
+    const history = (rows: Raw[], fields: string[]) => rows.flatMap(row => {
+      const date = dateValue(row.date);
+      return date && inWindow(date) ? [{ date, ...selectFields(row, fields) }] : [];
+    }).sort((a, b) => a.date.localeCompare(b.date));
+    const completed = () => timeline.activities.map(normalizeCompletedActivity)
+      .filter(row => inWindow(dateValue(row.started)))
+      .sort((a, b) => String(b.started).localeCompare(String(a.started)));
+    return { start, end, timeline, history, completed };
+  };
+  const readSurvey = async (activity: Raw) => {
+    const id = num(activity.activityId);
+    const detail = id ? await reads.getActivityDetails(id).catch(() => null) : null;
+    const summary = detail?.summary;
+    return {
+      notes: summary?.notes ?? null, isCutShort: summary?.isCutShort ?? null,
+      survey: summary ? normalizeSurvey(summary) : { ...normalizeSurvey({}), status: "unavailable" },
+    };
+  };
 
   return [
+    {
+      name: "get_recovery_status",
+      description: "Red Light / Green Light history: raw TrainerRoad color, source and debugValues by day. No inferred color meanings.",
+      inputShape: windowShape,
+      annotations: { readOnlyHint: true },
+      handler: async args => {
+        const { start, end, timeline, history } = await windowTimeline(args);
+        const statuses = history(timeline.rlGlStatuses, ["color", "source", "debugValues"]);
+        return { start, end, count: statuses.length, statuses };
+      },
+    },
+    {
+      name: "get_training_approach_history",
+      description: "Training approach changes by date, including plan, settings, aggressiveness and raw adaptation settings.",
+      inputShape: windowShape,
+      annotations: { readOnlyHint: true },
+      handler: async args => {
+        const { start, end, timeline, history } = await windowTimeline(args);
+        const changes = history(timeline.trainingApproachChanges, [
+          "id", "customPlanId", "approach", "setting", "adaptationSettings", "customAggressiveness", "customApproach",
+        ]);
+        return { start, end, count: changes.length, changes };
+      },
+    },
+    {
+      name: "get_activity_surveys",
+      description: "Newest completed rides with post-workout surveys, reasons, notes and cut-short flags. Up to 3 additional detail reads per page.",
+      inputShape: { ...windowShape, limit: z.number().int().min(1).max(3).optional(), offset: z.number().int().nonnegative().optional() },
+      annotations: { readOnlyHint: true },
+      handler: async args => {
+        const { start, end, completed } = await windowTimeline(args);
+        const offset = num(args.offset) ?? 0, limit = num(args.limit) ?? 3;
+        const rows = completed();
+        const activities = [];
+        for (const row of rows.slice(offset, offset + limit)) {
+          activities.push({ ...row, ...await readSurvey(row) });
+        }
+        return { start, end, offset, count: activities.length, hasMore: offset + limit < rows.length, activities };
+      },
+    },
     {
       name: "get_profile",
       description: "Athlete profile: member info + career summary (FTP, weight, units, timezone, plan flags).",
@@ -46,6 +114,7 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
           hasCurrentCustomPlan: career.hasCurrentCustomPlan ?? null,
           hasNextPlannedActivity: career.hasNextPlannedActivity ?? null,
           upcomingEventCount: career.upcomingEventCount ?? null,
+          ...selectFields(career, ["weightSource", "hasHealthConnected", "hasUpcomingMilestone", "hasRecentActivity", "futurePlanCount"]),
         };
       },
     },
@@ -72,7 +141,7 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_calendar",
-      description: "Training calendar for a date window: planned workouts, completed activities, events and annotations (compact). Dates are YYYY-MM-DD inclusive.",
+      description: "Training calendar: planned workouts with status, opener flags and raw adaptation/recommendation codes, completed activities, events and annotations. Dates are YYYY-MM-DD inclusive.",
       inputShape: {
         start: z.string().optional().describe("Start date YYYY-MM-DD (default: 7 days ago)"),
         end: z.string().optional().describe("End date YYYY-MM-DD (default: 30 days ahead)"),
@@ -102,24 +171,17 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
       },
       annotations: { readOnlyHint: true },
       handler: async (args) => {
-        const start = str(args.start) as string;
-        const end = str(args.end) as string;
         const includeRpe = args.includeRpe === true;
         const limit = num(args.limit) ?? (includeRpe ? 3 : 50);
         if (includeRpe && limit > 3) throw new Error("includeRpe requires limit <= 3");
-        const tl = await reads.getTimeline(start, end);
-        const activities = tl.activities
-          .map(normalizeCompletedActivity)
-          .sort((a, b) => String(b.started ?? "").localeCompare(String(a.started ?? "")))
-          .slice(0, limit);
+        const { start, end, completed } = await windowTimeline(args);
+        const activities = completed().slice(0, limit);
         if (includeRpe) {
           // Read sequentially: each detail payload also contains the full ride stream.
           for (const activity of activities) {
-            const id = num(activity.activityId);
-            const detail = id ? await reads.getActivityDetails(id).catch(() => null) : null;
-            const survey = detail && normalizeSurvey(detail.summary);
-            activity.rpe = survey?.rpe ?? null;
-            activity.surveyStatus = survey?.status ?? "unavailable";
+            const { survey } = await readSurvey(activity);
+            activity.rpe = survey.rpe;
+            activity.surveyStatus = survey.status;
           }
         }
         return { start, end, count: activities.length, activities };
@@ -252,7 +314,7 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_activity_details",
-      description: "Completed ride, power/HR/cadence stats, notes, isCutShort and post-workout survey (status: answered, unanswered, missing or unavailable; rpe, rpeCode, label, text, reasons, isFailSurvey, hasSurveyChildren). Follow-up labels are not necessarily effort ratings.",
+      description: "Completed ride, stats, matchedActivity, AI/PR exclusions, devices, syncModels, sourceWorkouts, dataQuality, notes, isCutShort and post-workout survey (answered, unanswered, missing or unavailable; rpe, rpeCode, label, text, reasons, isFailSurvey, hasSurveyChildren). Follow-up labels are not necessarily effort ratings.",
       inputShape: {
         activityId: z.number().int().positive().describe("Completed activity id (from get_activities)"),
       },
@@ -276,6 +338,12 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
           notes: s.notes ?? null,
           isCutShort: s.isCutShort ?? null,
           survey: normalizeSurvey(s),
+          ...activityMetadata(s),
+          dataQuality: {
+            totalPoints: decoded.points.length,
+            heartRateFilledPoints: decoded.points.filter(p => p.isHeartRateFilled).length,
+            unriddenPlanFillPoints: decoded.points.filter(p => p.isUnriddenPlanFill).length,
+          },
           endingPause: decoded.endingPause,
           stats: computeActivityStats(decoded.points),
         };
@@ -301,7 +369,7 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
           const row: Record<string, unknown> = { tick: p.tick, recordedSecond: p.recordedSecond };
           for (const c of channels) {
             const v = p[c];
-            if (typeof v === "number" && Number.isFinite(v)) row[c] = v;
+            if (typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v))) row[c] = v;
           }
           return row;
         });

@@ -15,6 +15,7 @@ export const TOOL_NAMES = [
   "get_profile", "get_ftp", "get_calendar", "get_activities", "get_upcoming_workouts",
   "get_training_plan", "get_training_summary", "get_progression_levels", "get_adaptations",
   "get_activity_details", "get_activity_streams", "get_activity_intervals",
+  "get_recovery_status", "get_training_approach_history", "get_activity_surveys",
   "search_workouts", "get_workout_details",
   "schedule_workout", "reschedule_workout", "replace_workout", "delete_workout", "add_event", "add_annotation",
 ] as const;

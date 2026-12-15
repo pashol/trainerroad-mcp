@@ -39,6 +39,7 @@ export class Reads {
       annotations: arr("annotations"),
       fitnessThresholds: arr("fitnessThresholds"),
       trainingApproachChanges: arr("trainingApproachChanges"),
+      rlGlStatuses: arr("rlGlStatuses"),
       pendingAiFtpChange: (raw.pendingAiFtpChange as Raw) ?? null,
       start: typeof raw.start === "string" ? raw.start : undefined,
       end: typeof raw.end === "string" ? raw.end : undefined,

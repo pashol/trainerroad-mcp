@@ -46,7 +46,7 @@ Reverse proxy ──► trainerroad-mcp container (single image)
   container and checks an internal bearer token forwarded by SesaMCP
   (`upstream_headers`).
 
-## Tools (20)
+## Tools (23)
 
 Read-only:
 
@@ -63,8 +63,11 @@ Read-only:
 | `get_adaptations` | Adaptive Training recalculation state (`settled/pending/failed`) |
 | `search_workouts` | Library search: text, zone, duration, TSS/level, indoor/outdoor |
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
-| `get_activity_details` | Completed activity: name, duration, NP, FTP, planned TSS, computed stats, `notes`, `isCutShort` and [post-workout survey](docs/reverse-engineering.md#post-workout-surveys) |
-| `get_activity_streams` | Per-second series (power/HR/cadence/target/…), channel filter + downsampling |
+| `get_recovery_status` | Red Light / Green Light entries by date, with raw color, source and debug values |
+| `get_training_approach_history` | Dated changes in approach, aggressiveness and adaptation settings |
+| `get_activity_surveys` | Newest rides with surveys, notes and cut-short status; `limit` 1–3, `offset` defaults to 0, check `hasMore` |
+| `get_activity_details` | Completed activity: stats, notes, [survey](docs/reverse-engineering.md#post-workout-surveys), plan match, AI/PR exclusions, workout goals, devices, source, sync and data quality |
+| `get_activity_streams` | Per-second series, channel filter and downsampling; optional `timeMs`, `status`, `isHeartRateFilled`, `isUnriddenPlanFill` |
 | `get_activity_intervals` | Per-interval planned-vs-actual (watts, target, NP, HR, cadence, pauses) |
 
 Writes — **preview-first**: call without `confirmToken` to get a preview and
@@ -137,7 +140,7 @@ Generic remote-MCP client config (add the `Authorization` header only if
 }
 ```
 
-All 20 tools (including preview/confirm writes) work the same in local mode;
+All 23 tools (including preview/confirm writes) work the same in local mode;
 write safety is enforced by the preview/confirm flow, not by the transport.
 
 Development: `npm test` (vitest), `npm run typecheck`, `npm run build`.

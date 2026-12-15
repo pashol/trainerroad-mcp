@@ -207,3 +207,27 @@ can supply the rating directly. No numeric All Out mapping was verified.
 `survey.label` can instead describe a follow-up (e.g. “I Did Not Struggle” with RPE 3).
 The calendar timeline lacks ratings. `get_activities` only reads details with
 `includeRpe: true` (up to three sequential requests, each includes full chart data).
+
+## Recovery, history and ride context
+
+`GET /app/api/react-calendar/{memberId}/timeline` supplies `rlGlStatuses` and
+`trainingApproachChanges`. Pass inclusive `start` and `end` (YYYY-MM-DD) to
+`get_recovery_status`, `get_training_approach_history` and `get_activity_surveys`.
+History may extend beyond the requested dates: filter locally. For one-day
+queries these tools and `get_activities` request through the next day and trim.
+Survey pages read at most three full rides sequentially after the timeline.
+Advance `offset` by `count` while `hasMore` is true.
+
+`color`, `source`, `debugValues`, strategy settings and planned workout
+`adaptationReason`/`recommendationReason` are upstream values, not decoded enums.
+An absent day is not evidence of a green light. Planned rows also expose status,
+opener/reveal flags, grouping, type and creation/update timestamps when supplied.
+
+The same TRAD summary supplies `matchedActivity` (plan link, original and matched
+workouts, stress, metrics and override flags), workout descriptions and goals,
+virtual/Zwift flags, `excludeFromTrAi`, `excludeFromProgressionHistory`,
+`excludeFromPersonalRecords`, `useInTssScore`, `devices`, `sourceWorkouts` and
+`syncModels`. Sync URLs, device IDs and account identifiers are omitted.
+`dataQuality` counts flagged samples, not elapsed seconds. Request the two fill
+flags as stream channels for individual points. Zero means no flags were decoded;
+the decoder defaults absent flags to false.

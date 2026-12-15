@@ -6,6 +6,53 @@ const str = (v: unknown): string | null => (typeof v === "string" && v.length > 
 const bool = (v: unknown): boolean => v === true;
 const rawMap = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
 
+// Keep opaque metrics/settings as supplied, excluding credentials and links.
+function safeValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(safeValue);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !/token|cookie|secret|password|session|authorization|url|apiKey/i.test(key))
+    .map(([key, item]) => [key, safeValue(item)]));
+}
+
+export function selectFields(value: unknown, keys: string[]): Raw {
+  const obj = rawMap(value);
+  const result: Raw = {};
+  for (const key of keys) {
+    const field = Object.hasOwn(obj, key) ? key : key[0].toUpperCase() + key.slice(1);
+    if (Object.hasOwn(obj, field)) result[key] = safeValue(obj[field]);
+  }
+  return result;
+}
+
+export function activityMetadata(summary: Raw) {
+  const rows = (value: unknown, keys: string[]) =>
+    Array.isArray(value) ? value.map(item => selectFields(item, keys)) : [];
+  const match = summary.matchedActivity ?? summary.MatchedActivity;
+  return {
+    ...selectFields(summary, [
+      "excludeFromPersonalRecords", "excludeFromProgressionHistory", "excludeFromTrAi", "useInTssScore",
+      "isManualMatch", "isVirtual", "isVirtualPower", "isTrWorkoutCompletedInZwift",
+      "workoutDescription", "workoutGoalDescription", "stressEstimateType", "stressEstimateValue",
+      "type", "sport", "subSport", "distance", "customPowerZones", "effectivePowerTicks",
+    ]),
+    matchedActivity: match ? selectFields(match, [
+      "activityId", "plannedActivityId", "originalWorkoutId", "workoutId", "profileId", "name", "date",
+      "duration", "discipline", "type", "openType", "racePriority", "recommendationReason",
+      "isAdaptedOverride", "isManualComplete", "actualStressType", "actualStressValue",
+      "stressEstimateType", "stressEstimateValue", "metrics", "values",
+    ]) : null,
+    devices: rows(summary.devices ?? summary.Devices, [
+      "name", "type", "manufacturerName", "manufacturerId", "modelName", "modelNumber",
+      "hardwareVersion", "firmwareVersion", "networkType", "isPowerSource", "isRecorder",
+    ]),
+    syncModels: rows(summary.syncModels ?? summary.SyncModels, [
+      "integrationId", "type", "isConnected", "isError", "isProcessing", "isSynchronized", "syncableCount",
+    ]),
+    sourceWorkouts: rows(summary.sourceWorkouts ?? summary.SourceWorkouts, ["name", "source", "date", "fileTicks"]),
+  };
+}
+
 /** Library payloads use percent IF (45); planned detail uses fraction (0.45). */
 export function normalizeIntensityFactor(v: unknown): number | null {
   const n = num(v);
@@ -55,6 +102,8 @@ export function normalizeWorkoutSummary(raw: Raw): NormalizedWorkout {
 export function normalizePlannedStub(raw: Raw): NormalizedPlannedStub {
   return {
     plannedId: String(raw.id ?? ""),
+    ...selectFields(raw, ["type", "eventType", "openType", "isOpener", "wasRevealed", "status",
+      "groupId", "adaptationReason", "recommendationReason", "created", "updated"]),
     title: str(raw.title) ?? str(raw.name),
     date: dateValue(raw.date),
     timeOfDay: raw.timeOfDay ?? null,
@@ -124,6 +173,7 @@ export function normalizeAnnotation(raw: Raw): Raw {
 export function normalizeCompletedActivity(raw: Raw): Raw {
   return {
     activityId: num(raw.id),
+    ...selectFields(raw, ["eventType", "updated"]),
     type: raw.type,
     started: dateValue(raw.started),
     tss: num(raw.tss),

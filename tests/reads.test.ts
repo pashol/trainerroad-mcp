@@ -42,6 +42,7 @@ describe("Reads", () => {
     expect(calls[0].path).toBe("/app/api/react-calendar/42/timeline?start=2026-12-01&end=2027-01-31");
     expect(tl.plannedActivities).toHaveLength(1);
     expect(tl.activities).toEqual([]);
+    expect(tl.rlGlStatuses).toEqual([]);
     expect(tl.pendingAiFtpChange).toBeNull();
   });
 

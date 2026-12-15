@@ -11,6 +11,16 @@ call `get_activities` with `{"start":"2026-12-01","end":"2026-12-15","includeRpe
 | Perceived effort | `survey.rpe` or list `rpe` |
 | Reported difficulties | `survey.reasons`, `survey.label`, `survey.text` |
 | Shortened ride and comments | `isCutShort`, `notes` |
+| Surveys over time | `get_activity_surveys`, page with `offset` and `limit` (max 3) |
+| Recovery and training strategy | `get_recovery_status`, `get_training_approach_history` |
+| Planned vs completed | `matchedActivity.plannedActivityId`, `originalWorkoutId`, `workoutId`, calendar adaptation and recommendation codes |
+| Training inclusion | `excludeFromTrAi`, `excludeFromProgressionHistory`, `excludeFromPersonalRecords`, `useInTssScore` |
+| Hardware or sync issues | `devices`, `sourceWorkouts`, `syncModels` |
+| Filled samples | `dataQuality`, stream channels `isHeartRateFilled`, `isUnriddenPlanFill` |
+
+Use inclusive `start` and `end` dates (YYYY-MM-DD) for histories. A missing
+recovery day is unknown. Keep numeric color, strategy and reason codes verbatim
+unless independently verified. Quality counts are samples, not elapsed seconds.
 
 Check `survey.status` (list: `surveyStatus`). Missing fields, null responses
 (`unanswered`) and unavailable data do not establish effort. An answered survey
