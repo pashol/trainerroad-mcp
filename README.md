@@ -46,7 +46,7 @@ Reverse proxy ──► trainerroad-mcp container (single image)
   container and checks an internal bearer token forwarded by SesaMCP
   (`upstream_headers`).
 
-## Tools (23)
+## Tools (25)
 
 Read-only:
 
@@ -55,7 +55,7 @@ Read-only:
 | `get_profile` | Member info + career (FTP, weight, timezone) |
 | `get_ftp` | Current FTP, optional history |
 | `get_calendar` | Planned + completed + events + annotations for a window |
-| `get_activities` | Completed activities in a window; optional `includeRpe: true` adds `rpe` and `surveyStatus` (default and maximum limit 3 when enabled; one extra detail read per ride) |
+| `get_activities` | Completed activities; optional `includeRpe: true` adds `rpe` and `surveyStatus` (default 20, maximum 100 when enabled) |
 | `get_upcoming_workouts` | Scheduled workouts, next N days |
 | `get_training_plan` | Current plan (by date) + all plans + phases |
 | `get_training_summary` | Counts/TSS aggregation for a window |
@@ -65,7 +65,8 @@ Read-only:
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
 | `get_recovery_status` | Red Light / Green Light entries by date, with raw color, source and debug values |
 | `get_training_approach_history` | Dated changes in approach, aggressiveness and adaptation settings |
-| `get_activity_surveys` | Newest rides with surveys, notes and cut-short status; `limit` 1–3, `offset` defaults to 0, check `hasMore` |
+| `get_activity_surveys` | Newest rides with surveys, notes and cut-short status; `limit` 1–100 (default 20), `offset` defaults to 0, check `hasMore` |
+| `get_cache_status` | Live entry count, compressed bytes, capacity, latest update and hit statistics |
 | `get_activity_details` | Completed activity: stats, notes, [survey](docs/reverse-engineering.md#post-workout-surveys), plan match, AI/PR exclusions, workout goals, devices, source, sync and data quality |
 | `get_activity_streams` | Per-second series, channel filter and downsampling; optional `timeMs`, `status`, `isHeartRateFilled`, `isUnriddenPlanFill` |
 | `get_activity_intervals` | Per-interval planned-vs-actual (watts, target, NP, HR, cadence, pauses) |
@@ -140,7 +141,7 @@ Generic remote-MCP client config (add the `Authorization` header only if
 }
 ```
 
-All 23 tools (including preview/confirm writes) work the same in local mode;
+All 25 tools (including preview/confirm writes) work the same in local mode;
 write safety is enforced by the preview/confirm flow, not by the transport.
 
 Development: `npm test` (vitest), `npm run typecheck`, `npm run build`.
@@ -148,6 +149,37 @@ Live smoke test (reads + a scratch write cycle on a date after your current
 plan ends, then cleanup): `npm run smoke` — see comments in
 [`scripts/smoke.mjs`](scripts/smoke.mjs). It refuses to run without
 `SMOKE_CONFIRM=1` and a `SCRATCH_DATE` after the plan end.
+
+## Persistent read cache
+
+Integrated mode uses `/data/cache/trainerroad.sqlite` on the persistent appdata
+mount, separate from `/data/oauth`. Standalone mode is opt-in: set `TR_CACHE_DIR`
+to a private writable directory. The database contains personal training data
+(including location streams and comments). Keep the directory private.
+`TR_CACHE_MAX_MB` defaults to 1024 MiB of compressed payloads across accounts;
+SQLite metadata, free pages and the write-ahead log use additional disk space.
+Expired and least recently used payloads are evicted first.
+
+| Cached read | Lifetime |
+|---|---|
+| Timeline including recovery and strategy, planned activities, progression | 5 min |
+| Adaptive calculation status | 2 min |
+| Career FTP/weight, plans and personalised workout search/ratings | 15 min |
+| Member information | 1 h |
+| Workout details and zone profiles | 30 days |
+| Rides including streams and intervals | 15 min; 30 days for rides older than a week |
+| Survey lists | Same ride data, with a 7-day freshness cap |
+
+Use `forceRefresh: true` on any TrainerRoad read to update its cache. A fresh
+timeline can invalidate a ride via `updated`. Write previews and confirmations
+use live data; calendar writes invalidate cached reads. Concurrent identical
+reads share a request. Cold survey pages need one detail request per uncached
+ride, with three reads in flight and at most two retries on HTTP 429.
+
+`get_cache_status` reports current-account storage and counters since process
+start. `clear_cache` removes only cached reads: preview, then repeat with the
+returned `confirmToken` and same optional `group` (`activities`, `calendar`,
+`plans`, `profile`, `library`, `adaptations`). Omit `group` for all groups.
 
 ## Deployment (Docker + OAuth 2.1 via SesaMCP)
 

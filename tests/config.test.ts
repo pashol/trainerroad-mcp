@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 
 describe("loadConfig", () => {
+  it("uses the persistent appdata mount in integrated mode and validates capacity", () => {
+    const env = { TRAINERROAD_USERNAME: "u", TRAINERROAD_PASSWORD: "p", SESAMCP_CONFIG: "/config/sesamcp.yaml" };
+    expect(loadConfig(env)).toMatchObject({ cacheDir: "/data/cache", cacheMaxBytes: 1024 ** 3 });
+    expect(() => loadConfig({ ...env, TR_CACHE_MAX_MB: "-1" })).toThrow(/TR_CACHE_MAX_MB/);
+  });
   it("names missing TrainerRoad variables without printing values", () => {
     expect(() => loadConfig({})).toThrow(/TRAINERROAD_USERNAME/);
     expect(() => loadConfig({ TRAINERROAD_USERNAME: "u" })).toThrow(/TRAINERROAD_PASSWORD/);

@@ -11,7 +11,12 @@ call `get_activities` with `{"start":"2026-12-01","end":"2026-12-15","includeRpe
 | Perceived effort | `survey.rpe` or list `rpe` |
 | Reported difficulties | `survey.reasons`, `survey.label`, `survey.text` |
 | Shortened ride and comments | `isCutShort`, `notes` |
-| Surveys over time | `get_activity_surveys`, page with `offset` and `limit` (max 3) |
+| Surveys over time | `get_activity_surveys`, page with `offset` and `limit` (default 20, max 100) |
+| Suspected stale results | `forceRefresh: true` on the relevant read; `get_cache_status` for diagnostics |
+
+Prefer normal cached reads for repeat analysis. After an external survey edit,
+refresh the specific ride. `clear_cache` only clears local data and requires
+preview followed by the matching group and confirmation token.
 | Recovery and training strategy | `get_recovery_status`, `get_training_approach_history` |
 | Planned vs completed | `matchedActivity.plannedActivityId`, `originalWorkoutId`, `workoutId`, calendar adaptation and recommendation codes |
 | Training inclusion | `excludeFromTrAi`, `excludeFromProgressionHistory`, `excludeFromPersonalRecords`, `useInTssScore` |

@@ -49,6 +49,7 @@ async function main(): Promise<void> {
   const shutdown = (signal: string) => {
     console.log(`received ${signal}, shutting down`);
     app.close(() => {
+      deps.client.cache?.close();
       if (sesaServer) sesaServer.close(() => process.exit(0));
       else process.exit(0);
     });

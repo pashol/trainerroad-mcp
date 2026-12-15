@@ -159,10 +159,28 @@ describe("read tools", () => {
     const args = { start: "2026-12-01", end: "2026-12-31" };
     await list.handler(args);
     expect(getActivityDetails).not.toHaveBeenCalled();
-    await expect(list.handler({ ...args, includeRpe: true, limit: 4 })).rejects.toThrow(/limit/);
+    await expect(list.handler({ ...args, includeRpe: true, limit: 101 })).rejects.toThrow(/limit/);
     expect(await list.handler({ ...args, includeRpe: true, limit: 2 })).toMatchObject({
       activities: [{ activityId: 9002, rpe: "Very Hard" }, { activityId: 9001, surveyStatus: "unavailable", rpe: null }],
     });
+  });
+
+  it("defaults to 20 surveys, accepts 100 and reads at most three concurrently", async () => {
+    let running = 0, peak = 0;
+    const { deps, reads } = fakeDeps({ getActivityDetails: async () => {
+      peak = Math.max(peak, ++running);
+      await Promise.resolve();
+      running--;
+      return detail({ surveyResponse: { rpe: 2 } });
+    } });
+    const tl = await reads.getTimeline();
+    tl.activities = Array.from({ length: 101 }, (_, i) => ({ ...tl.activities[0], id: i + 1 }));
+    deps.reads.getTimeline = async () => tl;
+    const tools = byName(createReadTools(deps));
+    const args = { start: "2026-12-01", end: "2026-12-31" };
+    expect(await tools.get_activity_surveys.handler(args)).toMatchObject({ count: 20, hasMore: true });
+    expect(await tools.get_activities.handler({ ...args, includeRpe: true, limit: 100 })).toMatchObject({ count: 100 });
+    expect(peak).toBe(3);
   });
   it("get_profile merges member + career", async () => {
     const { deps } = fakeDeps();

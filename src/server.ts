@@ -1,6 +1,9 @@
 import { createServer as createHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { createRequire } from "node:module";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { z } from "zod";
+import { ReadCache, withCacheMode } from "./trainerroad/cache.js";
+import { createCacheTools } from "./tools/cache.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Config } from "./config.js";
 import { TrainerRoadClient } from "./trainerroad/client.js";
@@ -13,6 +16,7 @@ import type { ToolDef, ToolDeps } from "./tools/shared.js";
 import { createWriteTools } from "./tools/writes.js";
 
 export const TOOL_NAMES = [
+  "get_cache_status", "clear_cache",
   "get_profile", "get_ftp", "get_calendar", "get_activities", "get_upcoming_workouts",
   "get_training_plan", "get_training_summary", "get_progression_levels", "get_adaptations",
   "get_activity_details", "get_activity_streams", "get_activity_intervals",
@@ -22,7 +26,8 @@ export const TOOL_NAMES = [
 ] as const;
 
 export function createDeps(cfg: Config): ToolDeps {
-  const client = new TrainerRoadClient({ username: cfg.trUsername, password: cfg.trPassword });
+  const cache = cfg.cacheDir ? new ReadCache(cfg.cacheDir, cfg.trUsername, cfg.cacheMaxBytes ?? 1024 ** 3) : undefined;
+  const client = new TrainerRoadClient({ username: cfg.trUsername, password: cfg.trPassword }, { cache });
   const reads = new Reads(client);
   const library = new Library(client, reads);
   const writes = new Writes(client, reads, library);
@@ -30,7 +35,16 @@ export function createDeps(cfg: Config): ToolDeps {
 }
 
 export function allToolDefs(deps: ToolDeps): ToolDef[] {
-  return [...createReadTools(deps), ...createLibraryTools(deps), ...createWriteTools(deps)];
+  const reads = [...createReadTools(deps), ...createLibraryTools(deps)].map(def => ({
+    ...def,
+    inputShape: { ...def.inputShape, forceRefresh: z.boolean().optional().describe("Fetch fresh TrainerRoad data and update cached reads") },
+    handler: (args: Record<string, unknown>) => withCacheMode(args.forceRefresh === true ? "refresh" : "normal", () => def.handler(args)),
+  }));
+  const writes = createWriteTools(deps).map(def => ({
+    ...def,
+    handler: (args: Record<string, unknown>) => withCacheMode("bypass", () => def.handler(args)),
+  }));
+  return [...reads, ...writes, ...createCacheTools(deps)];
 }
 
 function buildMcpServer(deps: ToolDeps): McpServer {

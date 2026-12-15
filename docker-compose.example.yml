@@ -2,7 +2,7 @@ services:
   trainerroad-mcp:
     build: .
     # Production: use the published image instead of build:
-    # image: ghcr.io/pashol/trainerroad-mcp:0.3.0
+    # image: ghcr.io/pashol/trainerroad-mcp:0.4.0
     env_file: .env
     environment:
       # Upstream MCP binds loopback only; SesaMCP (same process) proxies it.
@@ -10,6 +10,8 @@ services:
       PORT: "3000"
       SESAMCP_CONFIG: /config/sesamcp.yaml
       SESAMCP_DATA: /data/oauth
+      TR_CACHE_DIR: /data/cache
+      TR_CACHE_MAX_MB: ${TR_CACHE_MAX_MB:-1024}
       MCP_PORT: "8081"
       MCP_BASE_URL: ${MCP_BASE_URL:?MCP_BASE_URL must be set in .env}
       MCP_OAUTH_SECRET: ${MCP_OAUTH_SECRET:?MCP_OAUTH_SECRET must be set in .env (openssl rand -hex 32)}

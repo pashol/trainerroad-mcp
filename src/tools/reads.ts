@@ -46,12 +46,24 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
   };
   const readSurvey = async (activity: Raw) => {
     const id = num(activity.activityId);
-    const detail = id ? await reads.getActivityDetails(id).catch(() => null) : null;
+    const detail = id ? await reads.getActivityDetails(id, true).catch(() => null) : null;
     const summary = detail?.summary;
     return {
       notes: summary?.notes ?? null, isCutShort: summary?.isCutShort ?? null,
       survey: summary ? normalizeSurvey(summary) : { ...normalizeSurvey({}), status: "unavailable" },
     };
+  };
+
+  const surveyPage = async (rows: Raw[], compact: boolean) => {
+    const results = [];
+    for (let i = 0; i < rows.length; i += 3) {
+      const batch = await Promise.all(rows.slice(i, i + 3).map(async row => {
+        const detail = await readSurvey(row);
+        return compact ? { ...row, rpe: detail.survey.rpe, surveyStatus: detail.survey.status } : { ...row, ...detail };
+      }));
+      results.push(...batch);
+    }
+    return results;
   };
 
   return [
@@ -81,17 +93,15 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_activity_surveys",
-      description: "Newest completed rides with post-workout surveys, reasons, notes and cut-short flags. Up to 3 additional detail reads per page.",
-      inputShape: { ...windowShape, limit: z.number().int().min(1).max(3).optional(), offset: z.number().int().nonnegative().optional() },
+      description: "Newest rides with surveys, reasons, notes and cut-short flags. Default 20, maximum 100; three concurrent detail reads.",
+      inputShape: { ...windowShape, limit: z.number().int().min(1).max(100).optional(), offset: z.number().int().nonnegative().optional() },
       annotations: { readOnlyHint: true },
       handler: async args => {
         const { start, end, completed } = await windowTimeline(args);
-        const offset = num(args.offset) ?? 0, limit = num(args.limit) ?? 3;
+        const offset = num(args.offset) ?? 0, limit = num(args.limit) ?? 20;
+        if (limit > 100) throw new Error("limit must be <= 100");
         const rows = completed();
-        const activities = [];
-        for (const row of rows.slice(offset, offset + limit)) {
-          activities.push({ ...row, ...await readSurvey(row) });
-        }
+        const activities = await surveyPage(rows.slice(offset, offset + limit), false);
         return { start, end, offset, count: activities.length, hasMore: offset + limit < rows.length, activities };
       },
     },
@@ -162,28 +172,21 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_activities",
-      description: "Completed activities, newest first. Optional includeRpe adds rpe and surveyStatus via at most three detail requests.",
+      description: "Completed activities, newest first. Optional includeRpe adds rpe and surveyStatus (default 20, max 100).",
       inputShape: {
         start: z.string().describe("Start date YYYY-MM-DD"),
         end: z.string().describe("End date YYYY-MM-DD"),
         limit: z.number().int().positive().optional().describe("Max results (default 50)"),
-        includeRpe: z.boolean().optional().describe("Fetch survey effort for short lists only (limit defaults to 3, max 3)."),
+        includeRpe: z.boolean().optional().describe("Fetch survey effort (default 20, max 100)."),
       },
       annotations: { readOnlyHint: true },
       handler: async (args) => {
         const includeRpe = args.includeRpe === true;
-        const limit = num(args.limit) ?? (includeRpe ? 3 : 50);
-        if (includeRpe && limit > 3) throw new Error("includeRpe requires limit <= 3");
+        const limit = num(args.limit) ?? (includeRpe ? 20 : 50);
+        if (includeRpe && limit > 100) throw new Error("includeRpe requires limit <= 100");
         const { start, end, completed } = await windowTimeline(args);
-        const activities = completed().slice(0, limit);
-        if (includeRpe) {
-          // Read sequentially: each detail payload also contains the full ride stream.
-          for (const activity of activities) {
-            const { survey } = await readSurvey(activity);
-            activity.rpe = survey.rpe;
-            activity.surveyStatus = survey.status;
-          }
-        }
+        const rows = completed().slice(0, limit);
+        const activities = includeRpe ? await surveyPage(rows, true) : rows;
         return { start, end, count: activities.length, activities };
       },
     },

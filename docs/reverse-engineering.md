@@ -206,7 +206,7 @@ Unknown codes are retained; a recognized English effort label, including All Out
 can supply the rating directly. No numeric All Out mapping was verified.
 `survey.label` can instead describe a follow-up (e.g. “I Did Not Struggle” with RPE 3).
 The calendar timeline lacks ratings. `get_activities` only reads details with
-`includeRpe: true` (up to three sequential requests, each includes full chart data).
+`includeRpe: true` (one full detail request per cache miss, up to three concurrently).
 
 ## Recovery, history and ride context
 
@@ -215,7 +215,8 @@ The calendar timeline lacks ratings. `get_activities` only reads details with
 `get_recovery_status`, `get_training_approach_history` and `get_activity_surveys`.
 History may extend beyond the requested dates: filter locally. For one-day
 queries these tools and `get_activities` request through the next day and trim.
-Survey pages read at most three full rides sequentially after the timeline.
+Survey pages default to 20 rides and accept up to 100. Decoded activities are shared
+with detail, stream and interval tools through the [read cache](../README.md#persistent-read-cache).
 Advance `offset` by `count` while `hasMore` is true.
 
 `color`, `source`, `debugValues`, strategy settings and planned workout

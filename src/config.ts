@@ -6,6 +6,8 @@ export interface Config {
   authToken?: string;
   timezone?: string;
   logLevel: string;
+  cacheDir?: string;
+  cacheMaxBytes?: number;
 }
 
 type Env = Record<string, string | undefined>;
@@ -33,7 +35,13 @@ export function loadConfig(env: Env = process.env): Config {
     );
   }
 
+  const mb = Number(env.TR_CACHE_MAX_MB ?? 1024);
+  if (!Number.isSafeInteger(mb) || mb < 1 || !Number.isSafeInteger(mb * 1024 ** 2)) {
+    throw new Error("TR_CACHE_MAX_MB must be a positive integer");
+  }
   return {
+    cacheDir: env.TR_CACHE_DIR?.trim() || (env.SESAMCP_CONFIG?.trim() ? "/data/cache" : undefined),
+    cacheMaxBytes: mb * 1024 ** 2,
     trUsername: env.TRAINERROAD_USERNAME as string,
     trPassword: env.TRAINERROAD_PASSWORD as string,
     host,

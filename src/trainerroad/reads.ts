@@ -1,4 +1,5 @@
 import { decodeActivityDetails, type DecodedActivity } from "./activity.js";
+import { day, minute } from "./cache.js";
 import type { TrainerRoadClient } from "./client.js";
 import { normalizePlannedDetail } from "./normalize.js";
 import type { NormalizedPlannedDetail, Raw, Timeline } from "./types.js";
@@ -10,7 +11,6 @@ const chunk = <T,>(arr: T[], size: number): T[][] => {
 };
 
 export class Reads {
-  #zoneProfilesCache?: Raw[];
 
   constructor(private readonly client: TrainerRoadClient) {}
 
@@ -67,7 +67,16 @@ export class Reads {
     return normalizePlannedDetail(await this.getPlannedDetailRaw(plannedId));
   }
 
-  async getActivityDetails(activityId: number): Promise<DecodedActivity> {
+  async getActivityDetails(activityId: number, surveyOnly = false): Promise<DecodedActivity> {
+    const cache = await this.client.authenticatedCache?.();
+    if (!cache) return this.fetchActivity(activityId);
+    return cache.read("activities", String(activityId), ride => {
+      const date = Date.parse(String(ride.summary.dateUtc ?? ride.summary.date));
+      return Date.now() - date > 7 * day ? 30 * day : 15 * minute;
+    }, () => this.fetchActivity(activityId), surveyOnly ? 7 * day : Infinity);
+  }
+
+  private async fetchActivity(activityId: number): Promise<DecodedActivity> {
     const bytes = await this.client.requestBytes("GET", `/app/api/activities/${encodeURIComponent(String(activityId))}`, {
       headers: {
         accept: "application/vnd.trainerroad.activity-details+bin;v=2, application/vnd.trainerroad.activity-details+bin;q=0.95, application/json;q=0.9",
@@ -95,12 +104,10 @@ export class Reads {
   }
 
   async getZoneProfiles(): Promise<Raw[]> {
-    if (this.#zoneProfilesCache) return this.#zoneProfilesCache;
     const rows = await this.client.requestJson<Raw[]>("GET", "/app/api/workouts/workout-profiles-by-zone", {
       refererPath: "/app/workouts/list",
     });
-    this.#zoneProfilesCache = Array.isArray(rows) ? rows : [];
-    return this.#zoneProfilesCache;
+    return Array.isArray(rows) ? rows : [];
   }
 
   async resolveZoneIds(zones: string[]): Promise<number[]> {

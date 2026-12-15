@@ -1,3 +1,5 @@
+import { policy, type ReadCache } from "./cache.js";
+
 export const TRAINERROAD_BASE = "https://www.trainerroad.com";
 export const AUTH_COOKIE = "SharedTrainerRoadAuth";
 
@@ -152,11 +154,16 @@ export interface RequestOptions {
 }
 
 export interface ClientOptions {
+  cache?: ReadCache;
   fetchFn?: typeof fetch;
   signInFn?: SignInFn;
 }
 
 export class TrainerRoadClient {
+  readonly cache?: ReadCache;
+  #active = 0;
+  #waiting: Array<() => void> = [];
+  #retryAt = 0;
   readonly #usernameCfg: string;
   readonly #passwordCfg: string;
   readonly #fetchFn: typeof fetch;
@@ -169,6 +176,7 @@ export class TrainerRoadClient {
   #signingIn?: Promise<void>;
 
   constructor(cfg: { username: string; password: string }, opts: ClientOptions = {}) {
+    this.cache = opts.cache;
     this.#usernameCfg = cfg.username;
     this.#passwordCfg = cfg.password;
     this.#fetchFn = opts.fetchFn ?? globalThis.fetch;
@@ -186,7 +194,7 @@ export class TrainerRoadClient {
   }
 
   async getMemberInfo(): Promise<MemberInfo> {
-    if (this.#memberInfo) return this.#memberInfo;
+    if (!this.cache && this.#memberInfo) return this.#memberInfo;
     const raw = await this.requestJson<Record<string, unknown>>("GET", "/app/api/member-info");
     const m: MemberInfo = {
       ...(raw as MemberInfo),
@@ -209,6 +217,7 @@ export class TrainerRoadClient {
     if (!force && this.#authCookie) return;
     if (this.#signingIn && !force) return this.#signingIn;
     const p = (async () => {
+      if (force) this.#authCookie = undefined;
       const { authCookie, username, cookieHeader } = await this.#signInFn(this.#usernameCfg, this.#passwordCfg, this.#fetchFn);
       this.#authCookie = authCookie;
       this.#cookieHeader = cookieHeader;
@@ -222,7 +231,61 @@ export class TrainerRoadClient {
     }
   }
 
+  async authenticatedCache() {
+    if (this.cache) await this.#ensureSession();
+    return this.cache;
+  }
+
   async requestJson<T>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+    const read = method.toUpperCase() === "GET" ||
+      (method.toUpperCase() === "POST" && path.split("?")[0] === "/app/api/workouts");
+    if (!read) {
+      try { return await this.#json<T>(method, path, opts); }
+      finally {
+        // The server may have applied a write even if the response was lost.
+        try { this.cache?.clear(); }
+        catch { this.cache?.disable(); }
+        this.#memberInfo = undefined;
+      }
+    }
+    const load = () => this.#limited(() => this.#json<T>(method, path, opts));
+    const cache = await this.authenticatedCache();
+    if (!cache) return load();
+    const [group, ttl] = policy(path);
+    return cache.read(group, JSON.stringify([method, path, opts.headers, opts.body]), ttl, async () => {
+      const value = await load();
+      if (path.split("?")[0].endsWith("/timeline")) {
+        const rows = (value as { activities?: Record<string, unknown>[] })?.activities;
+        if (Array.isArray(rows)) this.cache?.observeActivities(rows);
+      }
+      return value;
+    });
+  }
+
+  async #limited<T>(load: () => Promise<T>): Promise<T> {
+    if (this.#active >= 3) await new Promise<void>(resolve => this.#waiting.push(resolve));
+    else this.#active++;
+    try {
+      for (let attempt = 0; ; attempt++) {
+        while (this.#retryAt > Date.now()) {
+          const wait = this.#retryAt - Date.now();
+          if (wait > 30_000) throw new TrainerRoadApiError(429, "TrainerRoad rate limit; retry later");
+          await new Promise(resolve => setTimeout(resolve, wait));
+        }
+        try { return await load(); }
+        catch (error) {
+          if (!(error instanceof TrainerRoadApiError) || error.status !== 429 || attempt >= 2) throw error;
+          this.#retryAt = Math.max(this.#retryAt, Date.now() + 1000 * 2 ** attempt);
+        }
+      }
+    } finally {
+      const next = this.#waiting.shift();
+      if (next) next();
+      else this.#active--;
+    }
+  }
+
+  async #json<T>(method: string, path: string, opts: RequestOptions): Promise<T> {
     await this.#ensureSession();
     try {
       return await this.#requestOnce<T>(method, path, opts);
@@ -245,6 +308,11 @@ export class TrainerRoadClient {
 
   /** Raw-byte GET (or other read) for binary payloads such as activity-details+bin. Same once-only 401 retry as requestJson. */
   async requestBytes(method: string, path: string, opts: RequestOptions = {}): Promise<Uint8Array> {
+    if (method.toUpperCase() === "GET") return this.#limited(() => this.#bytes(method, path, opts));
+    return this.#bytes(method, path, opts);
+  }
+
+  async #bytes(method: string, path: string, opts: RequestOptions): Promise<Uint8Array> {
     await this.#ensureSession();
     try {
       return await this.#requestOnce(method, path, opts, true) as Uint8Array;
@@ -283,6 +351,13 @@ export class TrainerRoadClient {
       init.body = JSON.stringify(opts.body);
     }
     const res = await this.#fetchFn(url, init);
+    if (res.status === 429) {
+      const retry = res.headers.get("retry-after");
+      if (retry) {
+        const until = /^\d+$/.test(retry) ? Date.now() + Number(retry) * 1000 : Date.parse(retry);
+        if (Number.isFinite(until)) this.#retryAt = Math.max(this.#retryAt, until);
+      }
+    }
     if (!res.ok) {
       const text = await res.text().catch(() => "");
       let title: string | undefined;
