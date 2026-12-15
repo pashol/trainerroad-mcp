@@ -186,3 +186,24 @@ Disciplines: 0 climbing-road-race, 1 rolling-road-race, 2 time-trial,
    hide it behind a bare 200.
 5. IDs: planned-activity id ≠ workout (library) id ≠ completed-activity id ≠
    annotation id. Tools must name which namespace they take.
+## Post-workout surveys
+
+`GET /app/api/activities/{activityId}` includes `surveyResponse` in the TRAD v2 summary.
+The decoder keeps it; `get_activity_details` now selects `survey` without another request.
+`notes` is the ride comment, distinct from `survey.text`. `isCutShort` describes the ride,
+not why it ended. `survey.reasons` preserves reported `id`, `elementKind` and `label`
+(`translatedDisplayName`) for difficulties or early stops without inferring causality.
+`isFailSurvey` and `hasSurveyChildren` are nullable API flags.
+
+`survey.status` describes the payload, not an independently verified UI state:
+`missing` = field absent; `unanswered` = explicit null (no response returned;
+does not prove a question was shown); `answered` = response data present;
+`unavailable` = unreadable response or failed list detail lookup. A failed standalone
+activity request still fails the tool.
+
+Observed `rpeCode` → `rpe`: 1 Easy, 2 Moderate, 3 Hard, 4 Very Hard.
+Unknown codes are retained; a recognized English effort label, including All Out,
+can supply the rating directly. No numeric All Out mapping was verified.
+`survey.label` can instead describe a follow-up (e.g. “I Did Not Struggle” with RPE 3).
+The calendar timeline lacks ratings. `get_activities` only reads details with
+`includeRpe: true` (up to three sequential requests, each includes full chart data).

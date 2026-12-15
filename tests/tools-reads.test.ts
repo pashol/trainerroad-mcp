@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createReadTools } from "../src/tools/reads.js";
 import type { ToolDeps } from "../src/tools/shared.js";
+import { decodeActivityDetails } from "../src/trainerroad/activity.js";
 
 function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
   const reads = {
@@ -60,6 +61,50 @@ function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
 const byName = (tools: ReturnType<typeof createReadTools>) => Object.fromEntries(tools.map((t) => [t.name, t]));
 
 describe("read tools", () => {
+  const detail = (summary: object) => decodeActivityDetails(new TextEncoder().encode(JSON.stringify(summary)));
+
+  it("reports effort separately from follow-up reasons, survey text and notes", async () => {
+    const { deps } = fakeDeps({ getActivityDetails: async () => detail({
+      Notes: "ride", IsCutShort: true, SurveyResponse: {
+        Rpe: 3, IsFailSurvey: true, TranslatedDisplayName: "I Did Not Struggle",
+        Reasons: [{ Id: 12, TranslatedDisplayName: "Other", Extra: "private" }], Text: "survey",
+      },
+    }) });
+    const out = await byName(createReadTools(deps)).get_activity_details.handler({ activityId: 1 });
+    expect(out).toMatchObject({ notes: "ride", isCutShort: true, survey: {
+      status: "answered", rpe: "Hard", rpeCode: 3, isFailSurvey: true, text: "survey",
+      label: "I Did Not Struggle", reasons: [{ id: 12, label: "Other" }],
+    } });
+    expect(JSON.stringify(out)).not.toContain("private");
+  });
+
+  it.each([
+    [{ id: 123 }, "missing", null],
+    [{ surveyResponse: null }, "unanswered", null],
+    [{ surveyResponse: "bad" }, "unavailable", null],
+    [{ surveyResponse: { rpe: 99 } }, "answered", null],
+    [{ surveyResponse: { translatedDisplayName: "All Out" } }, "answered", "All Out"],
+  ] as const)("distinguishes survey data %j", async (summary, status, rpe) => {
+    const { deps } = fakeDeps({ getActivityDetails: async () => detail(summary) });
+    expect(await byName(createReadTools(deps)).get_activity_details.handler({ activityId: 1 }))
+      .toMatchObject({ survey: { status, rpe, reasons: [] } });
+  });
+
+  it("only enriches short lists on request and isolates failed detail reads", async () => {
+    const getActivityDetails = vi.fn(async (id: number) => {
+      if (id === 9001) throw new Error("private");
+      return detail({ surveyResponse: { rpe: 4, translatedDisplayName: "Very Hard" } });
+    });
+    const { deps } = fakeDeps({ getActivityDetails });
+    const list = byName(createReadTools(deps)).get_activities;
+    const args = { start: "2026-12-01", end: "2026-12-31" };
+    await list.handler(args);
+    expect(getActivityDetails).not.toHaveBeenCalled();
+    await expect(list.handler({ ...args, includeRpe: true, limit: 4 })).rejects.toThrow(/limit/);
+    expect(await list.handler({ ...args, includeRpe: true, limit: 2 })).toMatchObject({
+      activities: [{ activityId: 9002, rpe: "Very Hard" }, { activityId: 9001, surveyStatus: "unavailable", rpe: null }],
+    });
+  });
   it("get_profile merges member + career", async () => {
     const { deps } = fakeDeps();
     const out = (await byName(createReadTools(deps)).get_profile.handler({})) as any;

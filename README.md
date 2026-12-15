@@ -55,7 +55,7 @@ Read-only:
 | `get_profile` | Member info + career (FTP, weight, timezone) |
 | `get_ftp` | Current FTP, optional history |
 | `get_calendar` | Planned + completed + events + annotations for a window |
-| `get_activities` | Completed activities in a window |
+| `get_activities` | Completed activities in a window; optional `includeRpe: true` adds `rpe` and `surveyStatus` (default and maximum limit 3 when enabled; one extra detail read per ride) |
 | `get_upcoming_workouts` | Scheduled workouts, next N days |
 | `get_training_plan` | Current plan (by date) + all plans + phases |
 | `get_training_summary` | Counts/TSS aggregation for a window |
@@ -63,7 +63,7 @@ Read-only:
 | `get_adaptations` | Adaptive Training recalculation state (`settled/pending/failed`) |
 | `search_workouts` | Library search: text, zone, duration, TSS/level, indoor/outdoor |
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
-| `get_activity_details` | Completed activity: name, duration, NP, FTP, planned TSS + computed stats |
+| `get_activity_details` | Completed activity: name, duration, NP, FTP, planned TSS, computed stats, `notes`, `isCutShort` and [post-workout survey](docs/reverse-engineering.md#post-workout-surveys) |
 | `get_activity_streams` | Per-second series (power/HR/cadence/target/…), channel filter + downsampling |
 | `get_activity_intervals` | Per-interval planned-vs-actual (watts, target, NP, HR, cadence, pauses) |
 

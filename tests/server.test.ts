@@ -65,6 +65,12 @@ describe("http server", () => {
     expect(list.status).toBe(200);
     const names = (list.json.result.tools as any[]).map((t) => t.name);
     expect(names.sort()).toEqual([...TOOL_NAMES].sort());
+    expect(list.json.result.tools).toContainEqual(expect.objectContaining({
+      name: "get_activities",
+      inputSchema: expect.objectContaining({ properties: expect.objectContaining({
+        includeRpe: expect.objectContaining({ type: "boolean" }),
+      }) }),
+    }));
   });
 
   it("tools/call get_profile works via MCP", async () => {

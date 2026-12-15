@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { computeActivityStats, computeIntervalStats, type ActivityPoint } from "../trainerroad/activity.js";
+import { computeActivityStats, computeIntervalStats, normalizeSurvey, type ActivityPoint } from "../trainerroad/activity.js";
 import { addDays, fromDateOnly, todayIso } from "../trainerroad/dates.js";
 import { normalizeAnnotation, normalizeCompletedActivity, normalizeEvent, normalizePlannedStub } from "../trainerroad/normalize.js";
 import type { Raw } from "../trainerroad/types.js";
@@ -93,22 +93,35 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_activities",
-      description: "Completed activities in a date window, newest first.",
+      description: "Completed activities, newest first. Optional includeRpe adds rpe and surveyStatus via at most three detail requests.",
       inputShape: {
         start: z.string().describe("Start date YYYY-MM-DD"),
         end: z.string().describe("End date YYYY-MM-DD"),
         limit: z.number().int().positive().optional().describe("Max results (default 50)"),
+        includeRpe: z.boolean().optional().describe("Fetch survey effort for short lists only (limit defaults to 3, max 3)."),
       },
       annotations: { readOnlyHint: true },
       handler: async (args) => {
         const start = str(args.start) as string;
         const end = str(args.end) as string;
-        const limit = num(args.limit) ?? 50;
+        const includeRpe = args.includeRpe === true;
+        const limit = num(args.limit) ?? (includeRpe ? 3 : 50);
+        if (includeRpe && limit > 3) throw new Error("includeRpe requires limit <= 3");
         const tl = await reads.getTimeline(start, end);
         const activities = tl.activities
           .map(normalizeCompletedActivity)
           .sort((a, b) => String(b.started ?? "").localeCompare(String(a.started ?? "")))
           .slice(0, limit);
+        if (includeRpe) {
+          // Read sequentially: each detail payload also contains the full ride stream.
+          for (const activity of activities) {
+            const id = num(activity.activityId);
+            const detail = id ? await reads.getActivityDetails(id).catch(() => null) : null;
+            const survey = detail && normalizeSurvey(detail.summary);
+            activity.rpe = survey?.rpe ?? null;
+            activity.surveyStatus = survey?.status ?? "unavailable";
+          }
+        }
         return { start, end, count: activities.length, activities };
       },
     },
@@ -239,7 +252,7 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
     },
     {
       name: "get_activity_details",
-      description: "Completed activity by activityId (from get_activities): workout name, duration, reported Normalized Power, FTP at ride, planned TSS, indoor/outdoor, power meter, plus stats computed from the per-second stream (avg/max watts, calculated NP, kJ, avg/max HR & cadence when present).",
+      description: "Completed ride, power/HR/cadence stats, notes, isCutShort and post-workout survey (status: answered, unanswered, missing or unavailable; rpe, rpeCode, label, text, reasons, isFailSurvey, hasSurveyChildren). Follow-up labels are not necessarily effort ratings.",
       inputShape: {
         activityId: z.number().int().positive().describe("Completed activity id (from get_activities)"),
       },
@@ -260,6 +273,9 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
           plannedTss: s.plannedTss ?? null,
           ftp: s.ftp ?? null,
           powerMeterName: s.powerMeterName ?? null,
+          notes: s.notes ?? null,
+          isCutShort: s.isCutShort ?? null,
+          survey: normalizeSurvey(s),
           endingPause: decoded.endingPause,
           stats: computeActivityStats(decoded.points),
         };

@@ -241,6 +241,38 @@ const asStr = (v: unknown): string | null => (typeof v === "string" && v.length 
 const asBool = (v: unknown): boolean => v === true;
 const asRaw = (v: unknown): Raw => (v && typeof v === "object" && !Array.isArray(v) ? (v as Raw) : {});
 
+// Only pairs observed on ordinary responses. Follow-up labels can describe a reason.
+const verifiedEffort = new Map([[1, "Easy"], [2, "Moderate"], [3, "Hard"], [4, "Very Hard"]]);
+const effortLabels = new Set([...verifiedEffort.values(), "All Out"]);
+
+export function normalizeSurvey(summary: Raw) {
+  const raw = pick(summary, "surveyResponse", "SurveyResponse");
+  const response = asRaw(raw);
+  const rpeCode = asNum(pick(response, "rpe", "Rpe", "RPE"));
+  const label = asStr(pick(response, "translatedDisplayName", "TranslatedDisplayName"));
+  const text = asStr(pick(response, "text", "Text"));
+  const fail = pick(response, "isFailSurvey", "IsFailSurvey");
+  const children = pick(summary, "hasSurveyChildren", "HasSurveyChildren");
+  const entries = pick(response, "reasons", "Reasons");
+  const reasons = (Array.isArray(entries) ? entries : []).map((entry: unknown) => {
+    const reason = asRaw(entry);
+    return {
+      id: asNum(pick(reason, "id", "Id")),
+      elementKind: asNum(pick(reason, "elementKind", "ElementKind")),
+      label: asStr(pick(reason, "translatedDisplayName", "TranslatedDisplayName")),
+    };
+  }).filter(reason => reason.id !== null || reason.label !== null);
+  const rpe = (rpeCode !== null ? verifiedEffort.get(rpeCode) : undefined)
+    ?? (label && effortLabels.has(label) ? label : null);
+  const status = raw === undefined ? "missing" : raw === null ? "unanswered"
+    : rpeCode !== null || label || text || reasons.length ? "answered" : "unavailable";
+  return {
+    status, rpe, rpeCode, label, text, reasons,
+    isFailSurvey: typeof fail === "boolean" ? fail : null,
+    hasSurveyChildren: typeof children === "boolean" ? children : null,
+  };
+}
+
 /** Normalize a summary object from either camelCase (binary/JSON) or PascalCase (JSON w/o jsonformat header). */
 export function normalizeActivitySummary(rawIn: Raw): Raw {
   const intervalsRaw = pick(rawIn, "intervals", "Intervals");

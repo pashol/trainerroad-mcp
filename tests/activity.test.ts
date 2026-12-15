@@ -4,6 +4,7 @@ import {
   computeActivityStats,
   computeIntervalStats,
   decodeActivityDetails,
+  normalizeSurvey,
   type ActivityPoint,
 } from "../src/trainerroad/activity.js";
 
@@ -87,6 +88,9 @@ describe("decodeActivityDetails (TRAD + TRCD chart-columns)", () => {
     );
     const out = decodeActivityDetails(payload);
     expect(out.summary.name).toBe("Test Ride");
+    const ride = decodeActivityDetails(buildTrad({ id: 449159803, name: "Gendarme +2",
+      surveyResponse: { rpe: 4, translatedDisplayName: "Very Hard", isFailSurvey: false } }, chart));
+    expect(normalizeSurvey(ride.summary)).toMatchObject({ status: "answered", rpe: "Very Hard", rpeCode: 4 });
     expect(out.summary.id).toBe(42);
     expect(out.points).toHaveLength(5);
     expect(out.points[1]).toMatchObject({
