@@ -261,7 +261,7 @@ export function normalizeSurvey(summary: Raw) {
       elementKind: asNum(pick(reason, "elementKind", "ElementKind")),
       label: asStr(pick(reason, "translatedDisplayName", "TranslatedDisplayName")),
     };
-  }).filter(reason => reason.id !== null || reason.label !== null);
+  }).filter(reason => reason.id !== null || reason.label !== null || reason.elementKind !== null);
   const rpe = (rpeCode !== null ? verifiedEffort.get(rpeCode) : undefined)
     ?? (label && effortLabels.has(label) ? label : null);
   const status = raw === undefined ? "missing" : raw === null ? "unanswered"
@@ -275,6 +275,7 @@ export function normalizeSurvey(summary: Raw) {
 
 /** Normalize a summary object from either camelCase (binary/JSON) or PascalCase (JSON w/o jsonformat header). */
 export function normalizeActivitySummary(rawIn: Raw): Raw {
+  const cutShort = pick(rawIn, "isCutShort", "IsCutShort");
   const intervalsRaw = pick(rawIn, "intervals", "Intervals");
   const intervals: ActivityInterval[] = Array.isArray(intervalsRaw)
     ? intervalsRaw.map((v) => {
@@ -301,7 +302,7 @@ export function normalizeActivitySummary(rawIn: Raw): Raw {
     plannedTss: asNum(pick(rawIn, "workoutTss", "WorkoutTss", "plannedTss")),
     isOutside: asBool(pick(rawIn, "isOutside", "IsOutside")),
     isExternal: asBool(pick(rawIn, "isExternal", "IsExternal")),
-    isCutShort: asBool(pick(rawIn, "isCutShort", "IsCutShort")),
+    isCutShort: typeof cutShort === "boolean" ? cutShort : null,
     powerMeterName: asStr(pick(rawIn, "powerMeterName", "PowerMeterName")),
     notes: asStr(pick(rawIn, "notes", "Notes")),
     intervals,

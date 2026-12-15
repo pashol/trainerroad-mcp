@@ -87,7 +87,14 @@ describe("read tools", () => {
   ] as const)("distinguishes survey data %j", async (summary, status, rpe) => {
     const { deps } = fakeDeps({ getActivityDetails: async () => detail(summary) });
     expect(await byName(createReadTools(deps)).get_activity_details.handler({ activityId: 1 }))
-      .toMatchObject({ survey: { status, rpe, reasons: [] } });
+      .toMatchObject({ isCutShort: null, survey: { status, rpe, reasons: [] } });
+  });
+
+  it("preserves reason metadata when the label and id are missing", async () => {
+    const summary = { surveyResponse: { reasons: [{ elementKind: 8 }] } };
+    const { deps } = fakeDeps({ getActivityDetails: async () => detail(summary) });
+    const out = await byName(createReadTools(deps)).get_activity_details.handler({ activityId: 1 });
+    expect(out).toMatchObject({ survey: { status: "answered", reasons: [{ elementKind: 8 }] } });
   });
 
   it("only enriches short lists on request and isolates failed detail reads", async () => {
