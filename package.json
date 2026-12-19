@@ -1,6 +1,6 @@
 {
   "name": "trainerroad-mcp",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Unofficial personal TrainerRoad MCP server (Streamable HTTP) with preview/confirm-guarded calendar writes",
   "type": "module",
   "license": "MIT",

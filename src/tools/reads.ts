@@ -9,6 +9,11 @@ const KNOWN_ZONES: Record<number, string> = {
   16: "Tempo", 33: "Endurance", 41: "Sprint", 79: "Anaerobic", 83: "Threshold", 84: "SweetSpot", 85: "VO2Max",
 };
 
+const RLGL_DAYS: Record<number, { day: string; recommendation: string }> = {
+  1: { day: "Yellow Day", recommendation: "Recovery Recommended" },
+  2: { day: "Red Day", recommendation: "Rest Recommended" },
+};
+
 const dateLike = (v: unknown): string =>
   fromDateOnly(v as never) ??
   (typeof v === "string" ? v.slice(0, 10) : "");
@@ -69,12 +74,15 @@ export function createReadTools(deps: ToolDeps): ToolDef[] {
   return [
     {
       name: "get_recovery_status",
-      description: "Red Light / Green Light history: raw TrainerRoad color, source and debugValues by day. No inferred color meanings.",
+      description: "Red Light / Green Light history by day: raw TrainerRoad color, source and debugValues, plus decoded day/recommendation for colors 1 (Yellow Day) and 2 (Red Day); other colors stay null.",
       inputShape: windowShape,
       annotations: { readOnlyHint: true },
       handler: async args => {
         const { start, end, timeline, history } = await windowTimeline(args);
-        const statuses = history(timeline.rlGlStatuses, ["color", "source", "debugValues"]);
+        const statuses = history(timeline.rlGlStatuses, ["color", "source", "debugValues"]).map((status: Raw) => {
+          const decoded = typeof status.color === "number" ? RLGL_DAYS[status.color] : undefined;
+          return { ...status, day: decoded?.day ?? null, recommendation: decoded?.recommendation ?? null };
+        });
         return { start, end, count: statuses.length, statuses };
       },
     },

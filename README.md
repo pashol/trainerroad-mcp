@@ -63,7 +63,7 @@ Read-only:
 | `get_adaptations` | Adaptive Training recalculation state (`settled/pending/failed`) |
 | `search_workouts` | Library search: text, zone, duration, TSS/level, indoor/outdoor |
 | `get_workout_details` | Summary + goal/description + levels (+ derived intervals) |
-| `get_recovery_status` | Red Light / Green Light entries by date, with raw color, source and debug values |
+| `get_recovery_status` | Red Light / Green Light entries by date, with raw color, source and debug values; colors 1/2 decoded to Yellow/Red Day with recommendation |
 | `get_training_approach_history` | Dated changes in approach, aggressiveness and adaptation settings |
 | `get_activity_surveys` | Newest rides with surveys, notes and cut-short status; `limit` 1–100 (default 20), `offset` defaults to 0, check `hasMore` |
 | `get_cache_status` | Live entry count, compressed bytes, capacity, latest update and hit statistics |

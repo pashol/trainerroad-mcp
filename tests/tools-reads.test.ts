@@ -28,7 +28,7 @@ function fakeDeps(overrides: Partial<ToolDeps["reads"]> = {}) {
         { id: 1, date: { year: 2026, month: 10, day: 1 }, value: 230 },
         { id: 2, date: { year: 2026, month: 12, day: 7 }, value: 251 },
       ],
-      rlGlStatuses: [{ date: "2026-11-30", color: 1 }, { date: { year: 2026, month: 12, day: 1 }, color: 0, source: 2, debugValues: { load: 12 } }],
+      rlGlStatuses: [{ date: "2026-11-30", color: 1 }, { date: { year: 2026, month: 12, day: 1 }, color: 0, source: 2, debugValues: { load: 12 } }, { date: { year: 2026, month: 12, day: 2 }, color: 2, source: 0, debugValues: null }],
       trainingApproachChanges: [{ date: "2026-12-31T12:00:00", approach: 0, adaptationSettings: { setting: 3 } }, { date: "2027-01-01" }],
       pendingAiFtpChange: null,
     })),
@@ -67,10 +67,25 @@ describe("read tools", () => {
     const tools = byName(createReadTools(fakeDeps().deps));
     const args = { start: "2026-12-01", end: "2026-12-31" };
     expect(await tools.get_recovery_status.handler(args)).toMatchObject({
-      count: 1, statuses: [{ date: args.start, color: 0, source: 2, debugValues: { load: 12 } }],
+      count: 2, statuses: [
+        { date: args.start, color: 0, source: 2, debugValues: { load: 12 }, day: null, recommendation: null },
+        { date: "2026-12-02", color: 2, source: 0, debugValues: null, day: "Red Day", recommendation: "Rest Recommended" },
+      ],
     });
     expect(await tools.get_training_approach_history.handler(args)).toMatchObject({
       count: 1, changes: [{ date: args.end, approach: 0, adaptationSettings: { setting: 3 } }],
+    });
+  });
+
+  it("decodes RLGL colors 1 and 2 while keeping raw codes, unknown colors stay null", async () => {
+    const tools = byName(createReadTools(fakeDeps().deps));
+    const out = await tools.get_recovery_status.handler({ start: "2026-11-30", end: "2026-12-02" });
+    expect(out).toMatchObject({
+      statuses: [
+        { date: "2026-11-30", color: 1, day: "Yellow Day", recommendation: "Recovery Recommended" },
+        { date: "2026-12-01", color: 0, day: null, recommendation: null },
+        { date: "2026-12-02", color: 2, day: "Red Day", recommendation: "Rest Recommended" },
+      ],
     });
   });
 

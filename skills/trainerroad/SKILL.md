@@ -25,7 +25,8 @@ preview followed by the matching group and confirmation token.
 
 Use inclusive `start` and `end` dates (YYYY-MM-DD) for histories. A missing
 recovery day is unknown. Keep numeric color, strategy and reason codes verbatim
-unless independently verified. Quality counts are samples, not elapsed seconds.
+alongside the decoded `day`/`recommendation` for RLGL colors 1 (Yellow Day) and
+2 (Red Day); other colors stay null. Quality counts are samples, not elapsed seconds.
 
 Check `survey.status` (list: `surveyStatus`). Missing fields, null responses
 (`unanswered`) and unavailable data do not establish effort. An answered survey

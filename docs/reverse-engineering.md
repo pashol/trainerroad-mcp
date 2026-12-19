@@ -143,13 +143,14 @@ Duration is minutes here, seconds in planned detail (`durationInSeconds`).
 
 ## Writes (live-validated on scratch records, then deleted)
 
-All dates are `YYYY-MM-DD` strings in the legacy `calendar/*` APIs
-(not the `{year,month,day}` objects of react-calendar reads).
+Most dates are `YYYY-MM-DD` strings in the legacy `calendar/*` APIs
+(not the `{year,month,day}` objects of react-calendar reads); the move
+endpoint below is the exception and takes `{year,month,day}` objects.
 
 | Operation | Request | Response |
 |---|---|---|
 | schedule | `POST /app/api/calendar/plannedactivities/workout` `{date, isManualComplete:false, recommendationReason:null, time:null, type:0\|1, workoutId}` | `{plannedActivity, flushForward, racePlan}` |
-| reschedule | `PUT /app/api/calendar/plannedactivities/{plannedId}/workout` `{date:<new>, isManualComplete, recommendationReason, time, type, workoutId:<same>}` — preserve fields from planned detail | `{plannedActivity, flushForward, racePlan}` |
+| reschedule (move) | `PUT /app/api/calendar/plannedactivities/{plannedId}/move` `{newDate:{year,month,day}, oldDate:{year,month,day}}` with a `TrainerRoad-CorrelationId` header — what the web calendar drag-move sends (live-validated 2026-12-19 on a plan workout, `recommendationReason=27`). The `plannedId` is kept; a dynamic workout may be re-prescribed for the new date. `PUT .../{plannedId}/workout` `{date, isManualComplete, recommendationReason, time, type, workoutId}` only accepts athlete-selected workouts and rejects plan workouts with 400 "PlannedActivity is not an athlete-selected workout" — do not use it to reschedule plan activities (it was only ever scratch-validated). | `{plannedActivity, flushForward, racePlan}` |
 | replace | `PUT /app/api/calendar/plannedactivities/{plannedId}/replace-with-alternate` `{workoutId:<alternate>, updateDuration:false, metrics:{<219..224>}}` — metrics from alternates payload; acceptance without metrics still to verify in Node smoke test | `{plannedActivity, flushForward, racePlan}` |
 | delete | `DELETE /app/api/calendar/plannedactivities/{plannedId}` (also deletes events) | `{id, flushForward, racePlan}` |
 | add event | `POST /app/api/calendar/plannedactivities/event` `{customPlanId:null, name, date, time:null, discipline:0..16, duration:<sec>, notes, racePriority:3\|2\|1 (A\|B\|C), stressEstimateType:1\|2, stressEstimateValue, tss, manuallyCompleted:false}` | `{id, event, racePlan, flushForward}` |
@@ -219,7 +220,9 @@ Survey pages default to 20 rides and accept up to 100. Decoded activities are sh
 with detail, stream and interval tools through the [read cache](../README.md#persistent-read-cache).
 Advance `offset` by `count` while `hasMore` is true.
 
-`color`, `source`, `debugValues`, strategy settings and planned workout
+`color` 1 decodes to Yellow Day (Recovery Recommended) and 2 to Red Day
+(Rest Recommended) in `get_recovery_status`; other colors stay raw with
+`day`/`recommendation` null. `source`, `debugValues`, strategy settings and planned workout
 `adaptationReason`/`recommendationReason` are upstream values, not decoded enums.
 An absent day is not evidence of a green light. Planned rows also expose status,
 opener/reveal flags, grouping, type and creation/update timestamps when supplied.

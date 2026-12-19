@@ -1,4 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { TrainerRoadClient } from "./client.js";
+import { toDateOnly } from "./dates.js";
 import type { Library } from "./library.js";
 import type { Reads } from "./reads.js";
 import type { Raw } from "./types.js";
@@ -49,18 +51,16 @@ export class Writes {
   async rescheduleWorkout(plannedId: string, newDate: string): Promise<Raw> {
     const detail = await this.reads.getPlannedDetail(plannedId);
     if (!detail.workout) throw new Error(`Planned workout ${plannedId} has no library workout to move`);
+    if (!detail.date) throw new Error(`Planned workout ${plannedId} has no current date to move from`);
+    // The web calendar drag-move uses PUT .../{id}/move for every planned
+    // activity. PUT .../{id}/workout only accepts athlete-selected workouts
+    // and rejects plan workouts ("not an athlete-selected workout").
     return this.client.requestJson<Raw>(
       "PUT",
-      `/app/api/calendar/plannedactivities/${encodeURIComponent(plannedId)}/workout`,
+      `/app/api/calendar/plannedactivities/${encodeURIComponent(plannedId)}/move`,
       {
-        body: {
-          date: newDate,
-          isManualComplete: detail.manuallyCompleted,
-          recommendationReason: detail.recommendationReason,
-          time: detail.timeOfDay ?? null,
-          type: detail.workout.isOutside ? 1 : 0,
-          workoutId: detail.workout.workoutId,
-        },
+        body: { newDate: toDateOnly(newDate), oldDate: toDateOnly(detail.date) },
+        headers: { "TrainerRoad-CorrelationId": randomUUID() },
       },
     );
   }
