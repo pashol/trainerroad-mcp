@@ -126,10 +126,16 @@ func (g *Gateway) callback(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	h.Set("X-Frame-Options", "DENY")
+	// The consent form POST must carry this origin; with the global
+	// no-referrer policy browsers send Origin: null and it looks foreign.
+	h.Set("Referrer-Policy", "strict-origin")
 	page.Execute(w, M{"Key": key, "Client": f.Client, "Redirect": f.Redirect})
 }
 func (g *Gateway) consent(w http.ResponseWriter, r *http.Request) {
-	if origin := r.Header.Get("Origin"); origin != "" && origin != g.cfg.Base {
+	// Origin is defence in depth only: the single-use consent token and the
+	// SameSite cookie bind this POST to the authenticated browser session.
+	// Browsers behind strict referrer policies send Origin: null.
+	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" && origin != g.cfg.Base {
 		http.Error(w, "denied", 403)
 		return
 	}

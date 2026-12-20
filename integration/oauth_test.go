@@ -121,7 +121,17 @@ func TestOAuth(t *testing.T) {
 		if len(match) < 2 {
 			t.Fatal("missing consent", w.Code)
 		}
-		w = req("POST", "/login/consent", "consent="+match[1], cookie, "")
+		if w.Header().Get("Referrer-Policy") != "strict-origin" {
+			t.Fatal("consent page must send a real Origin, got Referrer-Policy", w.Header().Get("Referrer-Policy"))
+		}
+		// Browsers send Origin: null for POSTs from a no-referrer page; the
+		// single-use consent token plus SameSite cookie are the real guards.
+		r := httptest.NewRequest("POST", cfg.Base+"/login/consent", strings.NewReader("consent="+match[1]))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", "null")
+		r.AddCookie(cookie)
+		w = httptest.NewRecorder()
+		g.ServeHTTP(w, r)
 		u, _ = url.Parse(w.Header().Get("Location"))
 		if u.Query().Get("state") != "original" {
 			t.Fatal("state")
