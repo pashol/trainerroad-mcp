@@ -1,0 +1,71 @@
+{
+  "pageNumber": 0,
+  "pageSize": 30,
+  "isDescending": false,
+  "sortProperty": "progressionLevel",
+  "allProfiles": {
+    "profileIds": []
+  },
+  "custom": {
+    "yup": false,
+    "nope": false,
+    "memberAccessId": 0
+  },
+  "durations": {
+    "lessThanFortyFive": false,
+    "fortyFive": false,
+    "oneHour": false,
+    "oneHourFifteen": false,
+    "oneHourThirty": false,
+    "oneHourFortyFive": false,
+    "twoHours": false,
+    "twoHoursFifteen": false,
+    "twoHoursThirty": false,
+    "moreThanTwoHoursThirty": false
+  },
+  "favorite": {
+    "yup": false,
+    "nope": false,
+    "favoriteWorkoutIds": []
+  },
+  "progressions": {
+    "zoneProfiles": [],
+    "profileIds": [],
+    "progressionIds": [],
+    "progressionLevels": [],
+    "adaptiveTrainingVersion": 1000,
+    "workoutTypeIds": []
+  },
+  "restrictToTeams": false,
+  "teamIds": [],
+  "teamOptions": [],
+  "workoutDifficultyRatings": {
+    "productive": false,
+    "stretch": false,
+    "breakthrough": false,
+    "notRecommended": false,
+    "achievable": false,
+    "recovery": false,
+    "adaptiveTrainingVersion": 1000
+  },
+  "workoutInstructions": {
+    "yup": false,
+    "nope": false
+  },
+  "workoutLabels": {
+    "workoutLabelIds": []
+  },
+  "workoutTags": {
+    "workoutTagIds": []
+  },
+  "workoutTypes": {
+    "raceSimulation": false,
+    "standard": false,
+    "test": false,
+    "video": false,
+    "warmup": false,
+    "outside": false
+  },
+  "zoneOptions": [],
+  "searchText": ""
+}

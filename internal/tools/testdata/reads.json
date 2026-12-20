@@ -1,0 +1,590 @@
+{
+  "endpoints": {
+    "member-info": {
+      "memberId": 123,
+      "username": "test",
+      "ftp": 190
+    },
+    "career/123/new": {
+      "ftp": 200
+    },
+    "career/123/levels": {
+      "levels": {
+        "33": {
+          "recent": 2
+        }
+      }
+    },
+    "react-calendar/123/timeline": {
+      "activities": [
+        {
+          "id": 7,
+          "started": "2026-12-20",
+          "tss": 34,
+          "type": 1
+        }
+      ],
+      "plannedActivities": [
+        {
+          "id": "p",
+          "date": "2026-12-20",
+          "title": "Ride",
+          "workoutId": 88,
+          "tss": 56
+        }
+      ],
+      "fitnessThresholds": [
+        {
+          "date": "2026-12-20",
+          "value": 200
+        }
+      ],
+      "rlGlStatuses": [
+        {
+          "date": "2026-12-20",
+          "color": 1
+        }
+      ],
+      "trainingApproachChanges": [
+        {
+          "date": "2026-12-20",
+          "id": 3
+        }
+      ],
+      "events": [
+        {
+          "id": 3,
+          "date": "2026-12-20"
+        }
+      ],
+      "annotations": [
+        {
+          "id": 4,
+          "date": "2026-12-20"
+        }
+      ]
+    },
+    "activities/7": {
+      "id": 7,
+      "name": "Ride",
+      "surveyResponse": {
+        "rpe": 2
+      },
+      "dataPoints": [
+        {
+          "watts": 100
+        },
+        {
+          "watts": 200,
+          "status": 2
+        }
+      ],
+      "intervals": [
+        {
+          "startTick": 0,
+          "endTick": 2
+        }
+      ]
+    },
+    "workouts/workout-profiles-by-zone": [],
+    "workouts/88/summary": {
+      "summary": {
+        "id": 88,
+        "workoutName": "Blue",
+        "duration": 60,
+        "intensityFactor": 75,
+        "tss": 56,
+        "goalDescription": "<p>Test</p>"
+      }
+    },
+    "workoutdetails/88": {
+      "workout": {
+        "details": {
+          "id": 88,
+          "workoutName": "Blue",
+          "duration": 60,
+          "intensityFactor": 75,
+          "tss": 56,
+          "goalDescription": "<p>Test</p>"
+        },
+        "workoutData": [
+          {
+            "tick": 0,
+            "ftpPercent": 50
+          }
+        ]
+      }
+    },
+    "workouts": {
+      "workouts": [
+        {
+          "id": 88,
+          "workoutName": "Blue",
+          "duration": 60,
+          "intensityFactor": 75,
+          "tss": 56,
+          "goalDescription": "<p>Test</p>"
+        }
+      ],
+      "predicate": {
+        "totalCount": 1
+      }
+    },
+    "plan-builder/123/all-user-plans": [],
+    "plan-builder/123/plan-phases": [],
+    "calendar/123/ff-progress": {
+      "pending": false
+    }
+  },
+  "cases": {
+    "get_recovery_status": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "count": 1,
+        "statuses": [
+          {
+            "date": "2026-12-20",
+            "color": 1,
+            "day": "Yellow Day",
+            "recommendation": "Recovery Recommended"
+          }
+        ]
+      }
+    },
+    "get_training_approach_history": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "count": 1,
+        "changes": [
+          {
+            "date": "2026-12-20",
+            "id": 3
+          }
+        ]
+      }
+    },
+    "get_activity_surveys": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "offset": 0,
+        "count": 1,
+        "hasMore": false,
+        "activities": [
+          {
+            "activityId": 7,
+            "type": 1,
+            "started": "2026-12-20",
+            "tss": 34,
+            "plannedTss": null,
+            "isOutside": false,
+            "excludeFromTrainingStress": false,
+            "notes": null,
+            "isCutShort": null,
+            "survey": {
+              "status": "answered",
+              "rpe": "Moderate",
+              "rpeCode": 2,
+              "label": null,
+              "text": null,
+              "reasons": [],
+              "isFailSurvey": null,
+              "hasSurveyChildren": null
+            }
+          }
+        ]
+      }
+    },
+    "get_profile": {
+      "args": {},
+      "out": {
+        "username": "test",
+        "memberId": 123,
+        "firstName": null,
+        "ftp": 200,
+        "weightKg": null,
+        "units": null,
+        "timezone": null,
+        "locale": null,
+        "hasCurrentCustomPlan": null,
+        "hasNextPlannedActivity": null,
+        "upcomingEventCount": null
+      }
+    },
+    "get_ftp": {
+      "args": {
+        "includeHistory": true
+      },
+      "out": {
+        "ftp": 200,
+        "weightKg": null,
+        "history": [
+          {
+            "date": "2026-12-20",
+            "value": 200
+          }
+        ]
+      }
+    },
+    "get_calendar": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "planned": [
+          {
+            "plannedId": "p",
+            "title": "Ride",
+            "date": "2026-12-20",
+            "timeOfDay": null,
+            "tss": 56,
+            "workoutId": 88,
+            "manuallyCompleted": false
+          }
+        ],
+        "completed": [
+          {
+            "activityId": 7,
+            "type": 1,
+            "started": "2026-12-20",
+            "tss": 34,
+            "plannedTss": null,
+            "isOutside": false,
+            "excludeFromTrainingStress": false
+          }
+        ],
+        "events": [
+          {
+            "eventId": "3",
+            "name": null,
+            "date": "2026-12-20",
+            "timeOfDay": null,
+            "tss": null,
+            "racePriority": null,
+            "discipline": null,
+            "manuallyCompleted": false
+          }
+        ],
+        "annotations": [
+          {
+            "annotationId": "4",
+            "title": null,
+            "date": "2026-12-20",
+            "typeId": null,
+            "duration": null
+          }
+        ]
+      }
+    },
+    "get_activities": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "includeRpe": true
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "count": 1,
+        "activities": [
+          {
+            "activityId": 7,
+            "type": 1,
+            "started": "2026-12-20",
+            "tss": 34,
+            "plannedTss": null,
+            "isOutside": false,
+            "excludeFromTrainingStress": false,
+            "rpe": "Moderate",
+            "surveyStatus": "answered"
+          }
+        ]
+      }
+    },
+    "get_upcoming_workouts": {
+      "args": {
+        "from": "2026-12-20"
+      },
+      "out": {
+        "from": "2026-12-20",
+        "days": 14,
+        "end": "2027-01-03",
+        "count": 1,
+        "workouts": [
+          {
+            "plannedId": "p",
+            "title": "Ride",
+            "date": "2026-12-20",
+            "timeOfDay": null,
+            "tss": 56,
+            "workoutId": 88,
+            "manuallyCompleted": false
+          }
+        ]
+      }
+    },
+    "get_training_plan": {
+      "args": {},
+      "out": {
+        "currentPlan": null,
+        "plans": [],
+        "phases": []
+      }
+    },
+    "get_training_summary": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "start": "2026-12-20",
+        "end": "2026-12-20",
+        "completedCount": 1,
+        "completedTss": 34,
+        "plannedCount": 1,
+        "plannedTss": 56,
+        "eventCount": 1,
+        "annotationCount": 1,
+        "ftpAtEnd": 200
+      }
+    },
+    "get_progression_levels": {
+      "args": {},
+      "out": {
+        "levels": [
+          {
+            "zoneId": 33,
+            "zoneName": "Endurance",
+            "recent": 2,
+            "predicted": null
+          }
+        ],
+        "timestamp": null
+      }
+    },
+    "get_adaptations": {
+      "args": {
+        "start": "2026-12-20",
+        "end": "2026-12-20"
+      },
+      "out": {
+        "state": "settled",
+        "pending": false,
+        "failed": null,
+        "failureReason": null,
+        "isActive": null,
+        "pendingAiFtpChange": null
+      }
+    },
+    "get_activity_details": {
+      "args": {
+        "activityId": 7
+      },
+      "out": {
+        "activityId": 7,
+        "name": "Ride",
+        "workoutId": null,
+        "date": null,
+        "dateUtc": null,
+        "durationSeconds": null,
+        "isOutside": false,
+        "isExternal": false,
+        "normalizedPower": null,
+        "plannedTss": null,
+        "ftp": null,
+        "powerMeterName": null,
+        "notes": null,
+        "isCutShort": null,
+        "survey": {
+          "status": "answered",
+          "rpe": "Moderate",
+          "rpeCode": 2,
+          "label": null,
+          "text": null,
+          "reasons": [],
+          "isFailSurvey": null,
+          "hasSurveyChildren": null
+        },
+        "matchedActivity": null,
+        "devices": [],
+        "syncModels": [],
+        "sourceWorkouts": [],
+        "dataQuality": {
+          "totalPoints": 2,
+          "heartRateFilledPoints": 0,
+          "unriddenPlanFillPoints": 0
+        },
+        "endingPause": null,
+        "stats": {
+          "pointCount": 2,
+          "firstTick": 0,
+          "lastTick": 1,
+          "spanSeconds": 2,
+          "avgWatts": 150,
+          "maxWatts": 200,
+          "calculatedNormalizedPower": 150,
+          "kilojoules": 0.3,
+          "avgHeartRate": null,
+          "maxHeartRate": null,
+          "avgCadence": null,
+          "maxCadence": null,
+          "avgTargetWatts": null,
+          "avgSpeed": null,
+          "pausedSeconds": 1
+        }
+      }
+    },
+    "get_activity_streams": {
+      "args": {
+        "activityId": 7
+      },
+      "out": {
+        "activityId": 7,
+        "sampleEverySeconds": 1,
+        "channels": [
+          "watts",
+          "heartRate",
+          "cadence",
+          "target",
+          "workout",
+          "speed"
+        ],
+        "pointCount": 2,
+        "totalPoints": 2,
+        "streams": [
+          {
+            "tick": 0,
+            "recordedSecond": 0,
+            "watts": 100
+          },
+          {
+            "tick": 1,
+            "recordedSecond": 1,
+            "watts": 200
+          }
+        ]
+      }
+    },
+    "get_activity_intervals": {
+      "args": {
+        "activityId": 7
+      },
+      "out": {
+        "activityId": 7,
+        "name": "Ride",
+        "intervalCount": 1,
+        "intervals": [
+          {
+            "intervalId": null,
+            "title": null,
+            "startTick": 0,
+            "endTick": 2,
+            "isCustom": false,
+            "durationSeconds": 2,
+            "pointCount": 2,
+            "avgWatts": 150,
+            "maxWatts": 200,
+            "plannedAvgWatts": null,
+            "workoutAvgWatts": null,
+            "normalizedPower": 150,
+            "avgHeartRate": null,
+            "avgCadence": null,
+            "avgSpeed": null,
+            "pausedSeconds": 1
+          }
+        ]
+      }
+    },
+    "search_workouts": {
+      "args": {},
+      "out": {
+        "totalCount": 1,
+        "workouts": [
+          {
+            "workoutId": 88,
+            "name": "Blue",
+            "durationSeconds": 3600,
+            "tss": 56,
+            "intensityFactor": 0.75,
+            "averageFtpPercent": null,
+            "zoneId": null,
+            "zoneName": null,
+            "profileId": null,
+            "profileName": null,
+            "progressionLevel": null,
+            "difficultyRating": null,
+            "isOutside": false,
+            "hasInstructions": false,
+            "kj": null,
+            "goal": "Test"
+          }
+        ]
+      }
+    },
+    "get_workout_details": {
+      "args": {
+        "workoutId": 88,
+        "includeIntervals": true
+      },
+      "out": {
+        "workout": {
+          "workoutId": 88,
+          "name": "Blue",
+          "durationSeconds": 3600,
+          "tss": 56,
+          "intensityFactor": 0.75,
+          "averageFtpPercent": null,
+          "zoneId": null,
+          "zoneName": null,
+          "profileId": null,
+          "profileName": null,
+          "progressionLevel": null,
+          "difficultyRating": null,
+          "isOutside": false,
+          "hasInstructions": false,
+          "kj": null,
+          "goal": "Test"
+        },
+        "levels": [],
+        "athleteLevels": {},
+        "intervals": [
+          {
+            "fromSecond": 0,
+            "toSecond": 1,
+            "ftpPercent": 50
+          }
+        ],
+        "intervalSource": "workoutData ftpPercent series"
+      }
+    },
+    "get_cache_status": {
+      "args": {},
+      "out": {
+        "enabled": false
+      }
+    },
+    "clear_cache": {
+      "args": {},
+      "out": {
+        "enabled": false
+      }
+    }
+  }
+}
