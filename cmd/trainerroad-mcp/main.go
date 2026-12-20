@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/pashol/trainerroad-mcp/internal/gateway"
 	"github.com/pashol/trainerroad-mcp/internal/server"
 	"github.com/pashol/trainerroad-mcp/internal/tools"
 	"github.com/pashol/trainerroad-mcp/internal/tr"
@@ -40,7 +41,17 @@ func run() error {
 	}
 	addr := cfg.Address()
 	if cfg.Gateway != "" {
-		return errors.New("OAuth gateway unavailable; refusing to start")
+		gc, e := gateway.Load(cfg.Gateway, cfg.Token)
+		if e != nil {
+			return e
+		}
+		g, e := gateway.New(gc, h)
+		if e != nil {
+			return e
+		}
+		defer g.Close()
+		addr = ":" + gc.Port
+		h = g
 	}
 	s := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, IdleTimeout: 90 * time.Second, MaxHeaderBytes: 32768}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
