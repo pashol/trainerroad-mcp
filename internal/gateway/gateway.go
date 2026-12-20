@@ -23,6 +23,14 @@ type Gateway struct {
 }
 
 func New(cfg Config, upstream http.Handler) (*Gateway, error) {
+	if cfg.Service == "" {
+		cfg.Service = "TrainerRoad"
+	}
+	if cfg.OIDCName == "" {
+		if u, e := url.Parse(cfg.Issuer); e == nil {
+			cfg.OIDCName = u.Host
+		}
+	}
 	if e := cfg.validate(); e != nil {
 		return nil, e
 	}
@@ -93,6 +101,8 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.register(w, r)
 	case "GET " + root + "authorize":
 		g.authorize(w, r)
+	case "POST /login/start":
+		g.start(w, r)
 	case "GET /login/callback":
 		g.callback(w, r)
 	case "POST /login/consent":
@@ -106,6 +116,7 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 type client struct {
 	ID        string   `json:"client_id"`
+	Name      string   `json:"client_name"`
 	Redirects []string `json:"redirect_uris"`
 	Method    string   `json:"token_endpoint_auth_method"`
 	Keys      string   `json:"jwks_uri,omitempty"`

@@ -103,13 +103,30 @@ func TestOAuth(t *testing.T) {
 	authorize := func(user string) string {
 		params := url.Values{"client_id": {client}, "response_type": {"code"}, "scope": {"openid offline_access"}, "redirect_uri": {"https://client.example.org/callback"}, "state": {"original"}, "code_challenge_method": {"S256"}, "code_challenge": {oauth2.S256ChallengeFromVerifier(verifier)}}
 		w := req("GET", root+"authorize?"+params.Encode(), "", nil, "")
-		u, _ := url.Parse(w.Header().Get("Location"))
-		nonce = u.Query().Get("nonce")
-		if nonce == "" {
-			t.Fatal("no nonce", w.Code)
+		body := w.Body.String()
+		if w.Code != 200 || !strings.Contains(body, `action="/login/start"`) || !strings.Contains(body, "TrainerRoad") || !strings.Contains(body, "wants access to your TrainerRoad") {
+			t.Fatal("sign-in page", w.Code)
+		}
+		if !strings.Contains(w.Header().Get("Content-Security-Policy"), "style-src 'unsafe-inline'") {
+			t.Fatal("sign-in page CSP blocks the shared stylesheet")
+		}
+		m := regexp.MustCompile(`name="id" value="([^"]+)"`).FindStringSubmatch(body)
+		if len(m) < 2 {
+			t.Fatal("missing flow id")
 		}
 		cookie := w.Result().Cookies()[0]
-		state := u.Query().Get("state")
+		state := m[1]
+		r := httptest.NewRequest("POST", cfg.Base+"/login/start", strings.NewReader("id="+state+"&way=oidc"))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Origin", cfg.Base)
+		r.AddCookie(cookie)
+		w = httptest.NewRecorder()
+		g.ServeHTTP(w, r)
+		u, _ := url.Parse(w.Header().Get("Location"))
+		nonce = u.Query().Get("nonce")
+		if w.Code != 302 || nonce == "" || u.Query().Get("state") != state {
+			t.Fatal("start redirect", w.Code)
+		}
 		w = req("GET", "/login/callback?state="+state+"&code="+user, "", cookie, "")
 		if user != "allowed" {
 			if w.Code != 403 {
@@ -126,7 +143,7 @@ func TestOAuth(t *testing.T) {
 		}
 		// Browsers send Origin: null for POSTs from a no-referrer page; the
 		// single-use consent token plus SameSite cookie are the real guards.
-		r := httptest.NewRequest("POST", cfg.Base+"/login/consent", strings.NewReader("consent="+match[1]))
+		r = httptest.NewRequest("POST", cfg.Base+"/login/consent", strings.NewReader("consent="+match[1]))
 		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		r.Header.Set("Origin", "null")
 		r.AddCookie(cookie)

@@ -13,6 +13,7 @@ import (
 type Config struct {
 	AllowReconnect                                                   bool
 	Account                                                          string
+	Service, OIDCName                                                string
 	Base, Dir, Secret, Bearer, Issuer, ClientID, ClientSecret, Claim string
 	Allowed, Scopes                                                  []string
 	Port                                                             string
@@ -20,9 +21,11 @@ type Config struct {
 
 func Load(path, bearer string) (Config, error) {
 	var spec struct {
-		Login struct {
+		ServiceName string `yaml:"service_name"`
+		Login       struct {
 			OIDC struct {
 				Issuer  string
+				Name    string
 				ID      string   `yaml:"client_id"`
 				Secret  string   `yaml:"client_secret"`
 				Claim   string   `yaml:"user_claim"`
@@ -42,7 +45,15 @@ func Load(path, bearer string) (Config, error) {
 	for i, v := range o.Allowed {
 		o.Allowed[i] = os.ExpandEnv(v)
 	}
-	c := Config{Base: strings.TrimSuffix(os.Getenv("MCP_BASE_URL"), "/"), Dir: os.Getenv("SESAMCP_DATA"), Secret: os.Getenv("MCP_OAUTH_SECRET"), Bearer: bearer, Issuer: os.ExpandEnv(o.Issuer), ClientID: os.ExpandEnv(o.ID), ClientSecret: os.ExpandEnv(o.Secret), Claim: o.Claim, Allowed: o.Allowed, Scopes: o.Scopes, Port: os.Getenv("MCP_PORT")}
+	c := Config{Service: spec.ServiceName, OIDCName: o.Name, Base: strings.TrimSuffix(os.Getenv("MCP_BASE_URL"), "/"), Dir: os.Getenv("SESAMCP_DATA"), Secret: os.Getenv("MCP_OAUTH_SECRET"), Bearer: bearer, Issuer: os.ExpandEnv(o.Issuer), ClientID: os.ExpandEnv(o.ID), ClientSecret: os.ExpandEnv(o.Secret), Claim: o.Claim, Allowed: o.Allowed, Scopes: o.Scopes, Port: os.Getenv("MCP_PORT")}
+	if c.Service == "" {
+		c.Service = "TrainerRoad"
+	}
+	if c.OIDCName == "" {
+		if u, e := url.Parse(c.Issuer); e == nil {
+			c.OIDCName = u.Host
+		}
+	}
 	c.AllowReconnect = os.Getenv("TR_OAUTH_MIGRATION") == "reconnect"
 	if c.Port == "" {
 		c.Port = "8081"
