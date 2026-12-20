@@ -79,6 +79,11 @@ func TestExistingStorePreserved(t *testing.T) {
 	if _, e = legacy.Exec(`CREATE TABLE oauthRefreshToken(token TEXT);INSERT INTO oauthRefreshToken VALUES('legacy')`); e != nil {
 		t.Fatal(e)
 	}
+	if other, e := New(g.cfg, nil); e == nil {
+		other.Close()
+		t.Fatal("silent legacy cutover")
+	}
+	g.cfg.AllowReconnect = true
 	other, e := New(g.cfg, nil)
 	if e != nil {
 		t.Fatal(e)

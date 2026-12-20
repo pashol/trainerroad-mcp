@@ -18,6 +18,7 @@ func TestCalendar(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var writes, success atomic.Int32
 			var stale, lost atomic.Bool
+			var change atomic.Int32
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				path := strings.TrimPrefix(r.URL.Path, "/app/api/")
 				switch {
@@ -40,7 +41,7 @@ func TestCalendar(t *testing.T) {
 					if stale.Load() || writes.Load() > 0 && name != "replace_workout" {
 						date = "2026-12-21"
 					}
-					json.NewEncoder(w).Encode(M{"id": "p", "workout": M{"id": 88}, "date": date})
+					json.NewEncoder(w).Encode(M{"id": "p", "workout": M{"id": 88, "isOutside": change.Load() == 1}, "date": date, "manuallyCompleted": change.Load() == 2, "timeOfDay": change.Load() == 3})
 				default:
 					writes.Add(1)
 					if lost.Load() {
@@ -71,6 +72,15 @@ func TestCalendar(t *testing.T) {
 					t.Fatal(p, e)
 				}
 				args["confirmToken"] = obj(p)["confirmToken"]
+				if name == "delete_workout" || name == "replace_workout" {
+					for i := int32(1); i <= 3; i++ {
+						change.Store(i)
+						if _, e := run(); e == nil || writes.Load() != 0 {
+							t.Fatalf("stale confirmation after state change %d", i)
+						}
+					}
+					change.Store(0)
+				}
 				if name == "reschedule_workout" {
 					stale.Store(true)
 					if _, e := run(); e == nil || writes.Load() != 0 {

@@ -11,6 +11,38 @@ import (
 	"time"
 )
 
+func TestSurveyAge(t *testing.T) {
+	c, e := Open(t.TempDir(), "test", 1<<20)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer c.Close()
+	n := 0
+	load := func() ([]byte, error) { n++; return []byte(`{"Summary":{"date":"2020-01-01"}}`), nil }
+	read := func(ctx context.Context) {
+		t.Helper()
+		if _, e := c.read(ctx, "activities", "7", 15*time.Minute, load); e != nil {
+			t.Fatal(e)
+		}
+	}
+	read(t.Context())
+	if _, e = c.db.Exec("UPDATE entries SET saved=?", time.Now().Add(-8*24*time.Hour).UnixMilli()); e != nil {
+		t.Fatal(e)
+	}
+	read(t.Context())
+	if n != 1 {
+		t.Fatal("old activity prematurely expired")
+	}
+	read(Survey(t.Context()))
+	if n != 2 {
+		t.Fatal("stale survey")
+	}
+	read(Survey(t.Context()))
+	if n != 2 {
+		t.Fatal("fresh survey ignored")
+	}
+}
+
 func TestSession(t *testing.T) {
 	var login, read, write atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

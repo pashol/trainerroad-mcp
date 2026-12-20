@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/pashol/trainerroad-mcp/internal/server"
 	"github.com/pashol/trainerroad-mcp/internal/tr"
+	"golang.org/x/sync/errgroup"
 	"sort"
 	"strconv"
 	"strings"
@@ -258,18 +259,30 @@ func (q call) read(name string, a M) (any, error) {
 		offset = min(offset, len(arr))
 		arr = arr[offset : offset+min(limit, len(arr)-offset)]
 		if detail {
+			q.ctx = tr.Survey(q.ctx)
+			var group errgroup.Group
+			group.SetLimit(3)
 			for _, r := range arr {
-				ride, e := q.ride(str(r["activityId"]))
-				sv := survey(ride.Summary)
-				if e != nil {
-					sv["status"] = "unavailable"
-				}
-				if full {
-					merge(r, pick(ride.Summary, "notes isCutShort"))
-					r["survey"] = sv
-				} else {
-					r["rpe"], r["surveyStatus"] = sv["rpe"], sv["status"]
-				}
+				group.Go(func() error {
+					if e := q.ctx.Err(); e != nil {
+						return e
+					}
+					ride, e := q.ride(str(r["activityId"]))
+					sv := survey(ride.Summary)
+					if e != nil {
+						sv["status"] = "unavailable"
+					}
+					if full {
+						merge(r, pick(ride.Summary, "notes isCutShort"))
+						r["survey"] = sv
+					} else {
+						r["rpe"], r["surveyStatus"] = sv["rpe"], sv["status"]
+					}
+					return nil
+				})
+			}
+			if e := group.Wait(); e != nil {
+				return nil, e
 			}
 		}
 		return merge(out, M{"count": len(arr), "activities": arr}), nil

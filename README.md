@@ -26,6 +26,10 @@ The old database is left intact. Clients must reconnect and grant access
 again. Do not switch production until a new sign-in has been tested and the
 reconnection window has been approved. The previous image can use the
 original files on rollback. Keep only one instance active per volume.
+If `auth.sqlite` exists the Go gateway refuses to start by default. After
+successful staging and approval, set `TR_OAUTH_MIGRATION=reconnect` in the
+service environment and retain it for subsequent restarts. This explicitly
+opts into separate grants and leaves the old database unchanged.
 
 ## Tools (25)
 
@@ -95,6 +99,13 @@ TrainerRoad responses. `internal/tools/testdata/reads.json` contains the 19
 reference outputs captured from version 0.5.0. The tool contract lives in
 `internal/server/testdata/contract.json`. The container test publishes only
 random loopback ports. A local build is for testing only.
+
+For an approved read-only check with a real TrainerRoad account, export
+the credentials, unset `SESAMCP_CONFIG` and run
+`SMOKE_CONFIRM=1 go test -count=1 -v -run '^TestLiveReads$' ./integration`.
+This contacts TrainerRoad for five read tools and suppresses the returned
+data. The former live calendar write script has been retired. Calendar
+mutations are tested against an isolated HTTP test server.
 
 For standalone use, export `TRAINERROAD_USERNAME` and `TRAINERROAD_PASSWORD`
 through your secret manager, unset `SESAMCP_CONFIG` and run

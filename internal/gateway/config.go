@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	AllowReconnect                                                   bool
 	Account                                                          string
 	Base, Dir, Secret, Bearer, Issuer, ClientID, ClientSecret, Claim string
 	Allowed, Scopes                                                  []string
@@ -42,6 +43,7 @@ func Load(path, bearer string) (Config, error) {
 		o.Allowed[i] = os.ExpandEnv(v)
 	}
 	c := Config{Base: strings.TrimSuffix(os.Getenv("MCP_BASE_URL"), "/"), Dir: os.Getenv("SESAMCP_DATA"), Secret: os.Getenv("MCP_OAUTH_SECRET"), Bearer: bearer, Issuer: os.ExpandEnv(o.Issuer), ClientID: os.ExpandEnv(o.ID), ClientSecret: os.ExpandEnv(o.Secret), Claim: o.Claim, Allowed: o.Allowed, Scopes: o.Scopes, Port: os.Getenv("MCP_PORT")}
+	c.AllowReconnect = os.Getenv("TR_OAUTH_MIGRATION") == "reconnect"
 	if c.Port == "" {
 		c.Port = "8081"
 	}

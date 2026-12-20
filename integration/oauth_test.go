@@ -54,6 +54,7 @@ func TestOAuth(t *testing.T) {
 	os.WriteFile(legacy, []byte("legacy fixture"), 0600)
 	cfg := gateway.Config{Base: "https://mcp.example.com", Dir: d, Secret: strings.Repeat("x", 40), Bearer: "internal", Issuer: issuer, ClientID: "example", ClientSecret: "secret", Claim: "sub", Allowed: []string{"allowed"}, Scopes: []string{"openid"}}
 	start := func() *gateway.Gateway {
+		cfg.AllowReconnect = true
 		c := tr.New("fixture", "fixture", nil)
 		upstream, e := server.New(server.Config{Host: "127.0.0.1", Token: cfg.Bearer}, append(tools.ReadTools(c, time.UTC), tools.WriteTools(c)...))
 		if e != nil {

@@ -7,9 +7,53 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestSurveyParallelOrder(t *testing.T) {
+	var active, peak atomic.Int32
+	ready := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/api/login/login":
+			http.SetCookie(w, &http.Cookie{Name: "SharedTrainerRoadAuth", Value: "test", Path: "/"})
+		case "/app/api/member-info":
+			w.Write([]byte(`{"memberId":1}`))
+		case "/app/api/react-calendar/1/timeline":
+			w.Write([]byte(`{"activities":[{"id":1,"started":"2026-02-01"},{"id":2,"started":"2026-02-02"},{"id":3,"started":"2026-02-03"},{"id":4,"started":"2026-02-04"}]}`))
+		default:
+			n := active.Add(1)
+			defer active.Add(-1)
+			for m := peak.Load(); m < n; m = peak.Load() {
+				if peak.CompareAndSwap(m, n) {
+					if n == 3 {
+						close(ready)
+					}
+					break
+				}
+			}
+			select {
+			case <-ready:
+			case <-time.After(300 * time.Millisecond):
+			}
+			json.NewEncoder(w).Encode(M{"notes": strings.TrimPrefix(r.URL.Path, "/app/api/activities/")})
+		}
+	}))
+	defer s.Close()
+	c := tr.New("test", "test", nil)
+	c.Base = s.URL
+	v, e := (call{ctx: t.Context(), c: c}).read("get_activity_surveys", M{"start": "2026-02-01", "end": "2026-02-04"})
+	if e != nil || peak.Load() != 3 {
+		t.Fatal(e, "peak", peak.Load())
+	}
+	for i, r := range obj(v)["activities"].([]M) {
+		if r["notes"] != str(4-i) {
+			t.Fatal("order", i)
+		}
+	}
+}
 
 func TestRideReuseAndTimelineEdit(t *testing.T) {
 	loads := 0

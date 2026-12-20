@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	_ "github.com/mattn/go-sqlite3"
 	"os"
@@ -20,6 +21,15 @@ type store struct {
 
 func digest(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
 func open(cfg Config) (*store, error) {
+	if !cfg.AllowReconnect {
+		_, e := os.Lstat(filepath.Join(cfg.Dir, "auth.sqlite"))
+		if e == nil {
+			return nil, errors.New("legacy OAuth store detected; back up data and approve client reconnection before setting TR_OAUTH_MIGRATION=reconnect")
+		}
+		if !os.IsNotExist(e) {
+			return nil, e
+		}
+	}
 	if e := os.MkdirAll(cfg.Dir, 0700); e != nil {
 		return nil, e
 	}

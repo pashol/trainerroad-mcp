@@ -20,6 +20,9 @@ import (
 )
 
 type modeKey struct{}
+type surveyKey struct{}
+
+func Survey(ctx context.Context) context.Context { return context.WithValue(ctx, surveyKey{}, true) }
 
 func Refresh(ctx context.Context) context.Context {
 	return context.WithValue(ctx, modeKey{}, "refresh")
@@ -182,7 +185,12 @@ func (c *Cache) read(ctx context.Context, group, id string, ttl time.Duration, l
 	gen := c.generation
 	if mode != "refresh" {
 		var b []byte
-		if c.db.QueryRow("SELECT data FROM entries WHERE k=? AND expires>?", k, time.Now().UnixMilli()).Scan(&b) == nil {
+		now := time.Now()
+		var minSaved int64
+		if group == "activities" && ctx.Value(surveyKey{}) == true {
+			minSaved = now.Add(-7 * 24 * time.Hour).UnixMilli()
+		}
+		if c.db.QueryRow("SELECT data FROM entries WHERE k=? AND expires>? AND saved>?", k, now.UnixMilli(), minSaved).Scan(&b) == nil {
 			if r, e := gzip.NewReader(bytes.NewReader(b)); e == nil {
 				data, e := io.ReadAll(io.LimitReader(r, 64<<20))
 				r.Close()

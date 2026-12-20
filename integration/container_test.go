@@ -3,6 +3,8 @@ package integration
 import (
 	"crypto/rand"
 	"encoding/json"
+	"github.com/pashol/trainerroad-mcp/internal/server"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -57,7 +59,14 @@ func TestContainer(t *testing.T) {
 				time.Sleep(100 * time.Millisecond)
 			}
 			request := func(method string, auth bool, status int) M {
-				r, _ := http.NewRequest("POST", addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":{}}`))
+				params := `{}`
+				if method == "initialize" {
+					params = `{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"container-test","version":"1"}}`
+				}
+				if method == "tools/call" {
+					params = `{"name":"get_cache_status","arguments":{}}`
+				}
+				r, _ := http.NewRequest("POST", addr+"/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`))
 				r.Header.Set("Content-Type", "application/json")
 				r.Header.Set("Accept", "application/json, text/event-stream")
 				if auth {
@@ -78,18 +87,49 @@ func TestContainer(t *testing.T) {
 			request("tools/list", false, 401)
 			if mode == "gateway" {
 				request("tools/list", true, 401)
+				for path, key := range map[string]string{"/.well-known/oauth-authorization-server/api/auth": "issuer", "/.well-known/oauth-protected-resource/mcp": "resource"} {
+					res, e := client.Get(addr + path)
+					if e != nil {
+						t.Fatal(e)
+					}
+					var metadata M
+					e = json.NewDecoder(res.Body).Decode(&metadata)
+					res.Body.Close()
+					if e != nil || res.StatusCode != 200 || metadata[key] == nil {
+						t.Fatal("missing OAuth metadata", key)
+					}
+					t.Log(key, metadata[key])
+				}
 				if docker("inspect", "-f", "{{len .NetworkSettings.Ports}}", id) != "1" {
 					t.Fatal("unexpected ports")
 				}
 			} else {
+				info := request("initialize", true, 200)["result"].(M)["serverInfo"].(M)
+				if info["version"] != server.Version {
+					t.Fatal("unexpected server version", info["version"])
+				}
 				result := request("tools/list", true, 200)["result"].(M)
 				if len(result["tools"].([]any)) != 25 {
 					t.Fatal("tool count")
 				}
+				if request("tools/call", true, 200)["result"].(M)["structuredContent"].(M)["enabled"] != false {
+					t.Fatal("standalone cache")
+				}
+				t.Logf("MCP %s; 25 registered tools; get_cache_status succeeded", server.Version)
+			}
+			t.Log(docker("exec", id, "grep", "VmRSS", "/proc/1/status"))
+			// A reverse proxy may preconnect before SIGTERM without sending headers.
+			conn, e := net.DialTimeout("tcp", strings.TrimPrefix(addr, "http://"), time.Second)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer conn.Close()
+			if _, e = conn.Write([]byte("GET /health HTTP/1.1\r\n")); e != nil {
+				t.Fatal(e)
 			}
 			docker("stop", "-t", "8", id)
 			if docker("inspect", "-f", "{{.State.ExitCode}}", id) != "0" {
-				t.Fatal("shutdown")
+				t.Fatal("shutdown", docker("logs", id))
 			}
 		})
 	}

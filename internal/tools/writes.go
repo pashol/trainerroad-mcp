@@ -151,6 +151,7 @@ func (q call) prepare(name string, a M) (mutation, error) {
 			}
 			m.plan = merge(pick(d, "plannedId title date"), M{"currentWorkoutId": d["workoutId"], "alternateWorkoutId": a["alternateWorkoutId"], "updateDuration": a["updateDuration"] == true, "metricsFound": metrics != nil, "metrics": metrics})
 		}
+		merge(m.plan, pick(d, "outside timeOfDay manuallyCompleted recommendationReason"), optional(raw, "status updated adaptationLocked durationInSeconds"))
 	}
 	return m, nil
 }
