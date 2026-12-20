@@ -51,7 +51,7 @@ func (g *Gateway) authorize(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	c, ok := g.client(r, q.Get("client_id"))
 	target := q.Get("redirect_uri")
-	if !ok || !slices.Contains(c.Redirects, target) || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || !challenge.MatchString(q.Get("code_challenge")) || !g.resource(q) {
+	if !ok || !redirectAllowed(c.Redirects, target) || q.Get("response_type") != "code" || q.Get("code_challenge_method") != "S256" || !challenge.MatchString(q.Get("code_challenge")) || !g.resource(q) {
 		reject(w, "invalid_request")
 		return
 	}

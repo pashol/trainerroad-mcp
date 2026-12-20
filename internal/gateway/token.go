@@ -118,7 +118,7 @@ func (g *Gateway) token(w http.ResponseWriter, r *http.Request) {
 			key := "code:" + v.Get("code")
 			var f flow
 			proof := v.Get("code_verifier")
-			if t.get(key, &f) != nil || f.Client != c.ID || f.Redirect != v.Get("redirect_uri") || !slices.Contains(c.Redirects, f.Redirect) || !slices.Contains(g.cfg.Allowed, f.Subject) || !verifier.MatchString(proof) || oauth2.S256ChallengeFromVerifier(proof) != f.Challenge {
+			if t.get(key, &f) != nil || f.Client != c.ID || f.Redirect != v.Get("redirect_uri") || !redirectAllowed(c.Redirects, f.Redirect) || !slices.Contains(g.cfg.Allowed, f.Subject) || !verifier.MatchString(proof) || oauth2.S256ChallengeFromVerifier(proof) != f.Challenge {
 				return invalid
 			}
 			if e = t.del(key); e != nil {

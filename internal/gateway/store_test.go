@@ -13,6 +13,23 @@ import (
 	"time"
 )
 
+func TestRedirectMatching(t *testing.T) {
+	registered := []string{"http://127.0.0.1/callback", "http://localhost/callback", "https://client.example.org/callback"}
+	for target, want := range map[string]bool{
+		"http://127.0.0.1:43313/callback":          true, // OpenCode: registered without port, sent with random port
+		"http://localhost:8080/callback":           true,
+		"http://127.0.0.1/callback":                true,
+		"https://client.example.org/callback":      true,
+		"http://127.0.0.1:43313/other":             false,
+		"https://evil.example.org/callback":        false,
+		"https://client.example.org:8443/callback": false,
+	} {
+		if got := redirectAllowed(registered, target); got != want {
+			t.Errorf("%s: got %v, want %v", target, got, want)
+		}
+	}
+}
+
 func fixture(t *testing.T) *Gateway {
 	t.Helper()
 	cfg := Config{Base: "https://example.org", Dir: t.TempDir(), Secret: rand.Text() + rand.Text(), Bearer: "test", Issuer: "https://issuer.example.org", ClientID: "test", ClientSecret: "test", Claim: "sub", Allowed: []string{"test"}}

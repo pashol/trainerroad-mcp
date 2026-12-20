@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"golang.org/x/time/rate"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -121,6 +122,32 @@ type client struct {
 	Method    string   `json:"token_endpoint_auth_method"`
 	Keys      string   `json:"jwks_uri,omitempty"`
 	Secret    string   `json:"-"`
+}
+
+// redirectAllowed matches a redirect_uri against the registered values.
+// Native loopback clients register without a port (their callback server
+// picks a random one), so for loopback targets the port is ignored, as
+// RFC 8252 and the MCP authorization spec prescribe. Everything else must
+// match exactly.
+func redirectAllowed(registered []string, target string) bool {
+	if slices.Contains(registered, target) {
+		return true
+	}
+	t, e := url.Parse(target)
+	if e != nil || t.Scheme != "http" || !loopbackHost(t.Hostname()) {
+		return false
+	}
+	for _, s := range registered {
+		u, e := url.Parse(s)
+		if e == nil && u.Scheme == "http" && loopbackHost(u.Hostname()) && u.Path == t.Path {
+			return true
+		}
+	}
+	return false
+}
+
+func loopbackHost(h string) bool {
+	return h == "localhost" || net.ParseIP(h).IsLoopback()
 }
 
 func (c client) check() bool {
