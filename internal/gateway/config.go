@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	Account                                                          string
 	Base, Dir, Secret, Bearer, Issuer, ClientID, ClientSecret, Claim string
 	Allowed, Scopes                                                  []string
 	Port                                                             string

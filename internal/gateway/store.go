@@ -38,7 +38,7 @@ func open(cfg Config) (*store, error) {
 		db.Close()
 		return nil, e
 	}
-	key := sha256.Sum256([]byte("trainerroad-gateway-v1:" + cfg.Secret))
+	key := sha256.Sum256([]byte("trainerroad-gateway-v1:" + cfg.Secret + "\x00" + cfg.Account + "\x00" + cfg.Issuer + "\x00" + cfg.Base))
 	block, e := aes.NewCipher(key[:])
 	if e != nil {
 		db.Close()

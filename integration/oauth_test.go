@@ -7,6 +7,9 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/pashol/trainerroad-mcp/internal/gateway"
+	"github.com/pashol/trainerroad-mcp/internal/server"
+	"github.com/pashol/trainerroad-mcp/internal/tools"
+	"github.com/pashol/trainerroad-mcp/internal/tr"
 	"golang.org/x/oauth2"
 	"net/http"
 	"net/http/httptest"
@@ -51,12 +54,12 @@ func TestOAuth(t *testing.T) {
 	os.WriteFile(legacy, []byte("legacy fixture"), 0600)
 	cfg := gateway.Config{Base: "https://mcp.example.com", Dir: d, Secret: strings.Repeat("x", 40), Bearer: "internal", Issuer: issuer, ClientID: "example", ClientSecret: "secret", Claim: "sub", Allowed: []string{"allowed"}, Scopes: []string{"openid"}}
 	start := func() *gateway.Gateway {
-		g, e := gateway.New(cfg, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") != "Bearer internal" {
-				t.Error("bad internal authorization")
-			}
-			w.WriteHeader(204)
-		}))
+		c := tr.New("fixture", "fixture", nil)
+		upstream, e := server.New(server.Config{Host: "127.0.0.1", Token: cfg.Bearer}, append(tools.ReadTools(c, time.UTC), tools.WriteTools(c)...))
+		if e != nil {
+			t.Fatal(e)
+		}
+		g, e := gateway.New(cfg, upstream)
 		if e != nil {
 			t.Fatal(e)
 		}
@@ -65,6 +68,7 @@ func TestOAuth(t *testing.T) {
 	g := start()
 	req := func(method, path, body string, cookie *http.Cookie, token string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, cfg.Base+path, strings.NewReader(body))
+		r.Header.Set("Accept", "application/json, text/event-stream")
 		if cookie != nil {
 			r.AddCookie(cookie)
 		}
@@ -138,8 +142,27 @@ func TestOAuth(t *testing.T) {
 	g.Close()
 	g = start()
 	defer g.Close()
-	if req("POST", "/mcp", "", nil, tokens["access_token"].(string)).Code != 204 {
-		t.Fatal("restart")
+	access := tokens["access_token"].(string)
+	for method, params := range map[string]string{"initialize": `{"protocolVersion":"2025-03-26","capabilities":{},"clientInfo":{"name":"fixture","version":"1"}}`, "tools/list": `{}`, "tools/call": `{"name":"get_cache_status","arguments":{}}`} {
+		w := req("POST", "/mcp", `{"jsonrpc":"2.0","id":1,"method":"`+method+`","params":`+params+`}`, nil, access)
+		result, ok := parse(w, 200)["result"].(M)
+		if !ok {
+			t.Fatal(method, "missing result")
+		}
+		switch method {
+		case "initialize":
+			if result["serverInfo"].(M)["version"] != server.Version {
+				t.Fatal("version")
+			}
+		case "tools/list":
+			if len(result["tools"].([]any)) != 25 {
+				t.Fatal("tool count")
+			}
+		case "tools/call":
+			if result["structuredContent"].(M)["enabled"] != false {
+				t.Fatal("cache")
+			}
+		}
 	}
 	var wg sync.WaitGroup
 	ch := make(chan *httptest.ResponseRecorder, 4)

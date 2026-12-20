@@ -20,7 +20,7 @@ type grant struct {
 }
 
 func (g *Gateway) policy() string {
-	return digest(strings.Join([]string{g.cfg.Base, g.cfg.Issuer, g.cfg.ClientID, g.cfg.Claim}, "\x00"))
+	return digest(strings.Join([]string{g.cfg.Base, g.cfg.Issuer, g.cfg.ClientID, g.cfg.Claim, g.cfg.Account}, "\x00"))
 }
 func (g *Gateway) resource(v url.Values) bool {
 	return len(v["resource"]) == 0 || len(v["resource"]) == 1 && v.Get("resource") == g.cfg.Base+"/mcp"

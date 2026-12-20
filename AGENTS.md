@@ -3,7 +3,10 @@
 For QNAP deployments always use the versioned GHCR image. Never substitute a
 local build, `docker save`/`load`, or `latest` without explicit user approval.
 
-1. Update package and lockfile versions, run tests, typecheck and build. Check
+1. For Go releases set `internal/server/version.go` to the tag version, run
+   `go mod verify`, `go test -race ./...`, `go vet ./...`, `go build ./...`
+   and the local Docker integration suite. For Node releases update package
+   and lockfile versions, run tests, typecheck and build. Check
    that the release contains no secrets or private deployment configuration.
 2. Push the approved `main` commit and matching `vX.Y.Z` tag. Wait for the
    GitHub Actions `docker` workflow to succeed for that exact commit.

@@ -11,40 +11,21 @@ no public API; this server talks to the undocumented web-app endpoints
 Those endpoints can change without notice. Use at your own risk, for your
 own account only.
 
-## Architecture & technology
+## Go release candidate
 
-```
-MCP client (ChatGPT / Claude / OpenCode / …)
-        │  HTTPS (OAuth 2.1)
-        ▼
-Reverse proxy ──► trainerroad-mcp container (single image)
-                    ├─ SesaMCP service (OAuth AS + proxy)     :8081
-                    └─ MCP upstream (loopback only)           :3000
-                             │ OIDC                    │ JSON login
-                             ▼                         ▼
-                    Your OIDC provider           TrainerRoad web API
-```
+One Go process serves Streamable HTTP (`/mcp`) using the official MCP SDK.
+Standalone mode binds `127.0.0.1:3000`. With `SESAMCP_CONFIG` set, the
+integrated Go OAuth gateway is the only listener (`MCP_PORT`, default 8081).
+The gateway calls the handler in process. `/health` and `/healthz` report
+process availability; neither performs a TrainerRoad login.
 
-- **Runtime:** Node.js ≥ 26, TypeScript (ESM, strict), built with `tsc`.
-- **MCP server:** official `@modelcontextprotocol/sdk`, Streamable HTTP
-  transport (stateless, JSON responses), Zod input schemas, structured
-  tool results.
-- **Downstream auth:** [SesaMCP](https://github.com/Marceltov/sesamcp)
-  TypeScript library (`sesamcp/service`) in *proxy mode*, in the same
-  process/image: it is the OAuth 2.1 authorization server MCP clients
-  expect (discovery, dynamic client registration, PKCE) and signs users in
-  through any OpenID Connect provider (`login.oidc` in `sesamcp.yaml`).
-  Enabled by setting `SESAMCP_CONFIG`; without it the server runs
-  standalone on loopback with an optional bearer token.
-- **Upstream auth:** TrainerRoad web login (`SharedTrainerRoadAuth`
-  cookie) via JSON `POST /app/api/login/login` (legacy form kept as
-  fallback), implemented in this repo's own client. The cookie and the
-  TrainerRoad password are server-side secrets only.
-- **Deployment:** multi-stage Docker image (`node:26-alpine`, non-root),
-  published to GHCR by GitHub Actions on version tags. Only the SesaMCP
-  port (8081) is published; the MCP upstream binds loopback inside the
-  container and checks an internal bearer token forwarded by SesaMCP
-  (`upstream_headers`).
+**Migration from 0.5.0:** back up the entire data volume and Compose file.
+The Go gateway reads the existing `login.oidc` configuration. It creates
+`gateway.sqlite` beside `auth.sqlite` and uses its own encrypted grants.
+The old database is left intact. Clients must reconnect and grant access
+again. Do not switch production until a new sign-in has been tested and the
+reconnection window has been approved. The previous image can use the
+original files on rollback. Keep only one instance active per volume.
 
 ## Tools (25)
 
@@ -93,194 +74,81 @@ ID namespaces matter: `plannedId` (scheduled instance) ≠ `workoutId`
 nearby workouts after a change — write results report the re-read
 `verification` and adaptation state instead of just "ok".
 
-## Running locally (standalone — no Docker, no OAuth gate)
+`clear_cache` uses a separate confirmation token bound to the requested
+cache group. Restarting the process invalidates pending confirmations.
 
-The server runs directly on your machine without Docker or SesaMCP — the
-fastest way to develop, test tools, or use it from a desktop/laptop.
+## Build and local verification
 
-| | Local standalone | Deployed (Docker + SesaMCP) |
-|---|---|---|
-| Entry | `node dist/index.js` (or `npm run dev`) | Published container image |
-| Bind | `127.0.0.1:3000` (loopback default) | Upstream loopback, SesaMCP on `:8081` |
-| Client auth | none needed on loopback; optional `MCP_AUTH_TOKEN` bearer | OAuth 2.1 via SesaMCP + your OIDC provider |
-| Upstream auth | `TRAINERROAD_USERNAME/PASSWORD` in `.env` | same, supplied via environment |
-
-```bash
-npm ci
-cp .env.example .env   # set TRAINERROAD_USERNAME / TRAINERROAD_PASSWORD (rest may stay empty locally)
-npm run build
-node dist/index.js     # http://127.0.0.1:3000/mcp (loopback by default)
-curl localhost:3000/healthz
-```
-
-For development use `npm run dev` (tsx) instead of build+start.
-**Do not set `SESAMCP_CONFIG` locally** unless you also want the OAuth gate
-(then the Deployment variables below apply); without it the server runs
-standalone at `:3000/mcp`. Binding a non-loopback `HOST` (e.g. `0.0.0.0`)
-requires `MCP_AUTH_TOKEN` (the server refuses to start otherwise) — keep
-local runs on loopback.
-
-Connect a client (OpenCode example):
+Use Go 1.27.5 with CGO and a C compiler. No Node.js runtime is required.
 
 ```sh
-opencode mcp add trainerroad --url http://127.0.0.1:3000/mcp   # --global for all projects
+go mod verify
+go test -race ./...
+go vet ./...
+go build ./...
+docker build -t tr-mcp-go:check .
+TR_TEST_IMAGE=tr-mcp-go:check go test -count=1 -v ./integration
 ```
 
-Generic remote-MCP client config (add the `Authorization` header only if
-`MCP_AUTH_TOKEN` is set on the server):
+Tests use synthetic credentials, a local OIDC provider and simulated
+TrainerRoad responses. `internal/tools/testdata/reads.json` contains the 19
+reference outputs captured from version 0.5.0. The tool contract lives in
+`internal/server/testdata/contract.json`. The container test publishes only
+random loopback ports. A local build is for testing only.
 
-```json
-{
-  "mcpServers": {
-    "trainerroad": {
-      "type": "http",
-      "url": "http://localhost:3000/mcp",
-      "headers": { "Authorization": "Bearer <MCP_AUTH_TOKEN>" }
-    }
-  }
-}
-```
+For standalone use, export `TRAINERROAD_USERNAME` and `TRAINERROAD_PASSWORD`
+through your secret manager, unset `SESAMCP_CONFIG` and run
+`go run ./cmd/trainerroad-mcp`. Set `MCP_AUTH_TOKEN` for bearer access. It is
+mandatory for non-loopback hosts. Do not expose standalone mode publicly.
+`TR_TIMEZONE` accepts an IANA timezone, such as `Europe/Zurich`.
 
-All 25 tools (including preview/confirm writes) work the same in local mode;
-write safety is enforced by the preview/confirm flow, not by the transport.
+## QNAP release checklist
 
-Development: `npm test` (vitest), `npm run typecheck`, `npm run build`.
-Live smoke test (reads + a scratch write cycle on a date after your current
-plan ends, then cleanup): `npm run smoke` — see comments in
-[`scripts/smoke.mjs`](scripts/smoke.mjs). It refuses to run without
-`SMOKE_CONFIRM=1` and a `SCRATCH_DATE` after the plan end.
+1. Follow [AGENTS.md](AGENTS.md). Set `internal/server/version.go` to the
+   approved semver before tagging. Require the successful `docker` workflow
+   for that exact commit and verify the versioned GHCR image's OCI revision.
+   Never deploy a local build or a moving tag. The candidate version in the
+   source tree does not imply a published image.
+2. Keep existing Compose mounts and secrets. For new setups use
+   `docker-compose.example.yml`, `.env.example` and `sesamcp.yaml.example`.
+   Set `TR_IMAGE_VERSION` to the verified release, keep the data directory
+   writable by UID/GID 1000 and mount the YAML read-only. Restrict access to
+   the reverse proxy. The proxy must serve HTTPS, preserve authorization and
+   forward `/mcp`, `/login/`, `/api/auth/` and `/.well-known/` without an
+   additional login challenge. Do not expose port 3000.
+3. Set `MCP_BASE_URL` to the external HTTPS origin, `MCP_OAUTH_SECRET` to
+   a persistent random secret of at least 32 bytes, and `MCP_AUTH_TOKEN` to
+   a separate random value. Configure the OIDC issuer in YAML. Register
+   `<MCP_BASE_URL>/login/callback` at the provider. Set `OIDC_CLIENT_ID`,
+   `OIDC_CLIENT_SECRET` and `OIDC_ALLOWED_USER` (prefer a stable `sub`).
+   `SESAMCP_DATA` defaults to `/data/oauth`. Changing the OAuth secret
+   invalidates grants. Use a new store when changing TrainerRoad accounts.
+4. Back up Compose, pin the verified release and recreate only `trainerroad`
+   with `--no-deps`. Check container health, OAuth discovery, unauthorized
+   `/mcp` (401), then reconnect and check `initialize` version, `tools/list`
+   (25 tools) and a read-only `get_profile`. Check refresh after reconnect.
+   If a check fails restore the previous pin and configuration, recreate only
+   the same service and repeat checks. Do not delete either OAuth database.
 
-## Persistent read cache
+## Gateway and data handling
 
-Integrated mode uses `/data/cache/trainerroad.sqlite` on the persistent appdata
-mount, separate from `/data/oauth`. Standalone mode is opt-in: set `TR_CACHE_DIR`
-to a private writable directory. The database contains personal training data
-(including location streams and comments). Keep the directory private.
-`TR_CACHE_MAX_MB` defaults to 1024 MiB of compressed payloads across accounts;
-SQLite metadata, free pages and the write-ahead log use additional disk space.
-Expired and least recently used payloads are evicted first.
+The Go gateway supports authorization code with S256 PKCE, dynamic client
+registration, client metadata documents, `private_key_jwt`, public clients
+and client secrets. Access tokens are opaque and valid for 3600 seconds.
+Refresh tokens rotate and have a 30-second parallel reuse window; later
+replay revokes the family. Client assertions tolerate 30 seconds of clock
+skew with strict expiration and single-use `jti`. The gateway supports the
+OIDC configuration in the example, not the full SesaMCP product. Existing
+proxy routing keys are ignored; only this server is reachable. Use HTTPS
+or local loopback redirects. Confirm the displayed client and redirect URI
+before granting access.
 
-| Cached read | Lifetime |
-|---|---|
-| Timeline including recovery and strategy, planned activities, progression | 5 min |
-| Adaptive calculation status | 2 min |
-| Career FTP/weight, plans and personalised workout search/ratings | 15 min |
-| Member information | 1 h |
-| Workout details and zone profiles | 30 days |
-| Rides including streams and intervals | 15 min; 30 days for rides older than a week |
-| Survey lists | Same ride data, with a 7-day freshness cap |
-
-Use `forceRefresh: true` on any TrainerRoad read to update its cache. A fresh
-timeline can invalidate a ride via `updated`. Write previews and confirmations
-use live data; calendar writes invalidate cached reads. Concurrent identical
-reads share a request. Cold survey pages need one detail request per uncached
-ride, with three reads in flight and at most two retries on HTTP 429.
-
-`get_cache_status` reports current-account storage and counters since process
-start. `clear_cache` removes only cached reads: preview, then repeat with the
-returned `confirmToken` and same optional `group` (`activities`, `calendar`,
-`plans`, `profile`, `library`, `adaptations`). Omit `group` for all groups.
-
-## Deployment (Docker + OAuth 2.1 via SesaMCP)
-
-Prerequisites: a public HTTPS hostname routed by your reverse proxy to the
-container's SesaMCP port (8081), and an OAuth/OIDC client registered at your
-identity provider.
-
-1. Copy `.env.example` → `.env` and set:
-   - `TRAINERROAD_USERNAME`, `TRAINERROAD_PASSWORD`
-   - `MCP_BASE_URL` — public HTTPS URL of the service, e.g.
-     `https://mcp.example.com` (this is also the OAuth issuer base)
-   - `MCP_OAUTH_SECRET` — `openssl rand -hex 32`
-   - `MCP_AUTH_TOKEN` — internal bearer between SesaMCP and the upstream
-     (`openssl rand -hex 32`); SesaMCP forwards it via `upstream_headers`
-     in `sesamcp.yaml`
-   - `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ALLOWED_USER` (steps 2–3)
-2. Register an OAuth client at your OIDC provider:
-   - Redirect URI: `<MCP_BASE_URL>/login/callback`
-   - Scopes: `openid profile email`
-3. Set `login.oidc.issuer` in `sesamcp.yaml` to your provider's issuer URL
-   and `OIDC_ALLOWED_USER` to the allowed user's claim value (the example
-   uses `user_claim: sub`; if your provider sends `preferred_username`,
-   change `user_claim` accordingly). Read your claim value from the
-   provider's userinfo endpoint with a personal access token.
-4. `cp sesamcp.yaml.example sesamcp.yaml`, adjust issuer/name, and validate:
-   `npx sesamcp check sesamcp.yaml`
-5. `cp docker-compose.example.yml docker-compose.yml`, route your reverse
-   proxy (HTTPS) to the SesaMCP port 8081 → `MCP_BASE_URL`, then
-   `docker compose up -d` (pulls `ghcr.io/pashol/trainerroad-mcp:<version>`
-   or builds locally with `--build`).
-6. In your MCP client (ChatGPT developer mode, Claude, OpenCode, …): add a
-   custom remote MCP connector with URL `<MCP_BASE_URL>/mcp` and sign in
-   through your OIDC provider.
-
-> Only the SesaMCP port (8081) is published. The MCP upstream itself binds
-> loopback inside the container and is unreachable from outside except
-> through SesaMCP + the internal bearer token. Do not put an additional
-> authentication layer of your reverse proxy in front of it — it would
-> break the OAuth redirects.
-
-## Environment
-
-| Variable | Required | Meaning |
-|---|---|---|
-| `TRAINERROAD_USERNAME` / `TRAINERROAD_PASSWORD` | yes | Upstream login (secret) |
-| `HOST` / `PORT` | no (`127.0.0.1:3000`) | Upstream listen address; non-loopback requires `MCP_AUTH_TOKEN` |
-| `MCP_AUTH_TOKEN` | Docker: yes | Internal bearer for `/mcp` (SesaMCP forwards it) |
-| `TR_TIMEZONE` | no | IANA tz for "today" windows, e.g. `Europe/Zurich` |
-| `LOG_LEVEL` | no | `info` (default) |
-| `SESAMCP_CONFIG` | deployed | Path to `sesamcp.yaml`; enables the integrated OAuth gate |
-| `SESAMCP_DATA` / `MCP_PORT` | deployed | SesaMCP data dir (OAuth store) / public port (default 8081) |
-| `MCP_BASE_URL`, `MCP_OAUTH_SECRET` | SesaMCP | Public URL (OAuth issuer) / OAuth store encryption secret |
-| `OIDC_CLIENT_ID/SECRET`, `OIDC_ALLOWED_USER` | SesaMCP | OIDC client credentials + allowed user claim value |
-
-## Notes & limits
-
-- Internal, undocumented API: shapes/endpoints may break any time. Writes in
-  `docs/reverse-engineering.md` that were live-validated are implemented;
-  anything not listed there is not attempted.
-- "Delete week", recurrence edits, plan-builder edits, FTP accept/reject and
-  custom-workout authoring are intentionally out of scope for v0.1.
-- Adaptive Training stays in charge of workout prescription; this server
-  only moves/schedules what the calling model (and you, via confirm) decide.
-
-## Dependency patches (`patches/`, applied at install)
-
-ChatGPT's connector refreshes via `private_key_jwt` from many parallel workers.
-Two upstream behaviours broke that (2026-12-14): Better Auth verified client
-assertions with zero clock tolerance, so an assertion whose `nbf` was a
-fraction of a second ahead of the server clock (normal NTP skew) failed; and
-SesaMCP rotated refresh tokens with no reuse grace window, so a parallel
-worker's second presentation killed the token family. `patch-package` patches
-(both applied by the `postinstall` script, also in the Docker build):
-
-- `@better-auth/oauth-provider`: `clockTolerance: 30` in client-assertion
-  verification (`exp` is still checked strictly afterwards, `jti` single-use
-  is unchanged).
-- `sesamcp`: access tokens live 3600 s instead of 600 s, and
-  `refreshTokenReuseInterval: 30` returns the same token response to a
-  within-seconds replay of a just-rotated refresh token.
-
-`tests/deps-patches.test.ts` guards these values in the installed
-dependencies; a dependency update that drops a patch fails loudly at install.
-
-## Known limitations (deferred from code review)
-
-- Tool errors surface as message text only (no structured status/title/detail).
-- Standalone-mode `/healthz` always reports `upstream: "unknown"`;
-  `LOG_LEVEL` is parsed but not yet wired to all loggers.
-- Internal token comparison is not constant-time and also accepts a bare
-  token without the `Bearer ` prefix.
-- No request-body size limit (auth-gated/internal only) and no upstream
-  fetch timeout — a hung TrainerRoad response hangs the tool call.
-- `get_training_plan` resolves the current plan by date containment only
-  (not via `trainingApproachChanges`); `get_training_summary` has no
-  per-zone counts yet.
-- No MCP `delete_annotation` tool (client method exists; used by smoke).
-- Unknown zone name in `search_workouts` silently degrades to an
-  unfiltered all-zone search; the MCP schema exposes no `page` parameter.
-- `get_workout_details` swallows a failed summary fetch silently.
-- `add_event`/`add_annotation` verify via the response id only (no
-  timeline re-read, unlike the planned-workout writes).
-- Smoke script: if the plans fetch fails, its scratch-date plan-end guard
-  is bypassed (script-only, manual runs).
+`TR_CACHE_DIR` enables a compressed SQLite cache (`trainerroad-go.sqlite`),
+defaulting to `/data/cache` in gateway mode. `TR_CACHE_MAX_MB` defaults to
+1024 and limits compressed payloads; allow extra space for indexes and WAL.
+Reads support `forceRefresh`. Calendar mutations bypass the cache and clear
+it even after an ambiguous upstream failure. Treat the volume as sensitive:
+training data may include health and location information. Chart decoding
+limits payloads to 64 MiB and binary charts to 250,000 samples. The upstream
+client uses TrainerRoad's JSON login endpoint. If the site changes its login
+flow, service access may require an update.

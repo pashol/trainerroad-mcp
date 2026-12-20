@@ -1,7 +1,5 @@
-# SesaMCP proxy mode (integrated TS library, same process/container):
-# OAuth/OIDC sign-in in front of the loopback trainerroad-mcp upstream.
-# Copy to sesamcp.yaml and adjust. Validate with:
-#   npx sesamcp check sesamcp.yaml    (or: docker run --rm ghcr.io/pashol/trainerroad-mcp:0.1.0 sesamcp check /config/sesamcp.yaml)
+# Go OAuth gateway reads login.oidc from the existing SesaMCP YAML.
+# The legacy proxy settings below are retained for rollback only.
 service_name: TrainerRoad
 upstream: http://127.0.0.1:3000/mcp
 health: http://127.0.0.1:3000/healthz

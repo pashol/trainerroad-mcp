@@ -11,6 +11,46 @@ import (
 	"time"
 )
 
+func TestRideReuseAndTimelineEdit(t *testing.T) {
+	loads := 0
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/app/api/login/login":
+			http.SetCookie(w, &http.Cookie{Name: "SharedTrainerRoadAuth", Value: "test", Path: "/"})
+		case "/app/api/member-info":
+			w.Write([]byte(`{"memberId":1}`))
+		case "/app/api/activities/7":
+			loads++
+			w.Write([]byte(`{"id":7,"dataPoints":[{"watts":100}]}`))
+		default:
+			w.Write([]byte(`{"activities":[{"id":7,"updated":"2099-01-01T00:00:00Z"}]}`))
+		}
+	}))
+	defer s.Close()
+	cache, e := tr.Open(t.TempDir(), "test", 1<<20)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer cache.Close()
+	c := tr.New("test", "test", cache)
+	c.Base = s.URL
+	q := call{ctx: t.Context(), c: c, id: "1"}
+	for range 2 {
+		if _, e := q.ride("7"); e != nil {
+			t.Fatal(e)
+		}
+	}
+	if loads != 1 {
+		t.Fatal("expected one activity fetch", loads)
+	}
+	if _, e := q.timeline("", ""); e != nil {
+		t.Fatal(e)
+	}
+	if _, e := q.ride("7"); e != nil || loads != 2 {
+		t.Fatal("expected fresh activity", e, loads)
+	}
+}
+
 func TestSearchPagesAndClear(t *testing.T) {
 	pages := 0
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

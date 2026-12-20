@@ -124,6 +124,50 @@ func safe(b []byte) bool {
 	}
 	return check(v)
 }
+func (c *Client) Activity(ctx context.Context, id string, load func() ([]byte, error)) ([]byte, error) {
+	if c.Cache == nil {
+		return load()
+	}
+	if _, e := c.login(ctx, nil); e != nil {
+		return nil, e
+	}
+	return c.Cache.read(ctx, "activities", id, 15*time.Minute, load)
+}
+
+func (c *Cache) observe(b []byte) {
+	if c == nil {
+		return
+	}
+	var tl struct {
+		Activities []struct {
+			ID      int64
+			Updated any
+		}
+	}
+	if json.Unmarshal(b, &tl) != nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, a := range tl.Activities {
+		if a.ID <= 0 || a.Updated == nil {
+			continue
+		}
+		k := hash(fmt.Sprintf("%s:activities:%d", c.owner, a.ID))
+		var saved int64
+		if c.db.QueryRow("SELECT saved FROM entries WHERE k=?", k).Scan(&saved) != nil {
+			continue
+		}
+		d, e := time.Parse(time.RFC3339Nano, fmt.Sprint(a.Updated))
+		if e == nil && d.UnixMilli() <= saved {
+			continue
+		}
+		c.generation++
+		if _, e = c.db.Exec("DELETE FROM entries WHERE k=?", k); e != nil {
+			c.disabled = true
+		}
+	}
+}
 func (c *Cache) read(ctx context.Context, group, id string, ttl time.Duration, load func() ([]byte, error)) ([]byte, error) {
 	mode := ctx.Value(modeKey{})
 	if c == nil || mode == "bypass" {
@@ -173,6 +217,20 @@ func (c *Cache) read(ctx context.Context, group, id string, ttl time.Duration, l
 			return b, nil
 		}
 		now := time.Now()
+		if group == "activities" {
+			var a struct {
+				Summary struct{ Date, DateUtc string }
+			}
+			if json.Unmarshal(b, &a) == nil {
+				d := a.Summary.DateUtc
+				if d == "" {
+					d = a.Summary.Date
+				}
+				if day, e := time.Parse(time.DateOnly, Date(d)); e == nil && now.Sub(day) > 7*24*time.Hour {
+					ttl = 30 * 24 * time.Hour
+				}
+			}
+		}
 		_, e = c.db.Exec("INSERT OR REPLACE INTO entries VALUES(?,?,?,?,?,?,?)", k, c.owner, group, now.UnixMilli(), now.Add(ttl).UnixMilli(), now.UnixNano(), buf.Bytes())
 		if e == nil {
 			_, e = c.db.Exec(`DELETE FROM entries WHERE expires<=? OR k IN (SELECT k FROM (SELECT k,sum(length(data)) OVER (ORDER BY used DESC) total FROM entries) WHERE total>?)`, now.UnixMilli(), c.limit)

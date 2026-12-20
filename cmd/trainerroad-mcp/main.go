@@ -45,6 +45,7 @@ func run() error {
 		if e != nil {
 			return e
 		}
+		gc.Account = cfg.Username
 		g, e := gateway.New(gc, h)
 		if e != nil {
 			return e

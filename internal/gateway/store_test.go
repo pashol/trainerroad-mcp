@@ -102,3 +102,20 @@ func TestConfig(t *testing.T) {
 		t.Fatal("empty allowlist")
 	}
 }
+
+func TestAccountBoundary(t *testing.T) {
+	g := fixture(t)
+	a := grant{Client: "one", Family: "a", Subject: "test", Scope: "openid", Policy: g.policy()}
+	var result M
+	if e := g.update(func(tx transaction) error { var e error; result, e = g.issue(tx, a); return e }); e != nil {
+		t.Fatal(e)
+	}
+	at := result["access_token"].(string)
+	if !g.valid(at) {
+		t.Fatal("missing grant")
+	}
+	g.cfg.Account = "different"
+	if g.valid(at) {
+		t.Fatal("grant crossed account boundary")
+	}
+}

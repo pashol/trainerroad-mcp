@@ -13,3 +13,7 @@ secret.txt
 *.har
 .superpowers/
 coverage/
+/data/
+*.sqlite
+*.sqlite-*
+/trainerroad-mcp

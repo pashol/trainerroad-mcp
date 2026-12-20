@@ -37,7 +37,7 @@ func New(cfg Config, tools []Tool) (http.Handler, error) {
 		}
 		handlers[t.Name] = t
 	}
-	s := mcp.NewServer(&mcp.Implementation{Name: "trainerroad-mcp", Version: "0.5.0"}, nil)
+	s := mcp.NewServer(&mcp.Implementation{Name: "trainerroad-mcp", Version: Version}, nil)
 	for _, d := range defs {
 		t, ok := handlers[d.Name]
 		if !ok {

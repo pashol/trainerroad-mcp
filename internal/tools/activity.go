@@ -141,6 +141,28 @@ func decode(b []byte) (ride, error) {
 	return a, nil
 }
 func (q call) ride(id string) (ride, error) {
+	if q.c.Cache == nil {
+		return q.fetchRide(id)
+	}
+	b, e := q.c.Activity(q.ctx, id, func() ([]byte, error) {
+		a, e := q.fetchRide(id)
+		if e != nil {
+			return nil, e
+		}
+		delete(a.Summary, "dataPoints")
+		delete(a.Summary, "DataPoints")
+		delete(a.Summary, "columns")
+		a.Summary = obj(clean(a.Summary))
+		return json.Marshal(a)
+	})
+	if e != nil {
+		return ride{}, e
+	}
+	var a ride
+	e = json.Unmarshal(b, &a)
+	return a, e
+}
+func (q call) fetchRide(id string) (ride, error) {
 	b, e := q.c.Request(q.ctx, "GET", "/app/api/activities/"+id, nil, map[string]string{"Accept": "application/vnd.trainerroad.activity-details+bin;v=2, application/vnd.trainerroad.activity-details+bin;q=0.95, application/json;q=0.9"})
 	if e != nil {
 		return ride{}, e

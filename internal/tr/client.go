@@ -191,6 +191,9 @@ func (c *Client) Do(ctx context.Context, req *http.Request) ([]byte, error) {
 				return nil, errors.New("response exceeds 64 MiB")
 			}
 			if res.StatusCode >= 200 && res.StatusCode < 300 {
+				if strings.HasSuffix(req.URL.Path, "/timeline") {
+					c.Cache.observe(b)
+				}
 				return b, nil
 			}
 			if read && !refreshed && (res.StatusCode == 401 || res.StatusCode == 403) {

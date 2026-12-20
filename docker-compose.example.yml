@@ -1,11 +1,12 @@
 services:
-  trainerroad-mcp:
-    build: .
-    # Production: use the published image instead of build:
-    # image: ghcr.io/pashol/trainerroad-mcp:0.5.0
+  trainerroad:
+    image: ghcr.io/pashol/trainerroad-mcp:${TR_IMAGE_VERSION:?Set an approved published version}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     env_file: .env
     environment:
-      # Upstream MCP binds loopback only; SesaMCP (same process) proxies it.
+      # Go gateway dispatches in-process. No upstream socket is opened.
       HOST: "127.0.0.1"
       PORT: "3000"
       SESAMCP_CONFIG: /config/sesamcp.yaml
@@ -22,7 +23,7 @@ services:
     volumes:
       - ./sesamcp.yaml:/config/sesamcp.yaml:ro
       - ./data:/data
-    # Only the SesaMCP port is published (behind your HTTPS reverse proxy).
+    # Permit only your HTTPS reverse proxy to reach this port.
     ports:
       - "8081:8081"
     restart: unless-stopped
