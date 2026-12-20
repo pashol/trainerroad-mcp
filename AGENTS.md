@@ -3,7 +3,7 @@
 For QNAP deployments always use the versioned GHCR image. Never substitute a
 local build, `docker save`/`load`, or `latest` without explicit user approval.
 
-1. For Go releases set `internal/server/version.go` to the tag version, run
+1. For Go releases set `internal/version/version.go` to the tag version, run
    `go mod verify`, `go test -race ./...`, `go vet ./...`, `go build ./...`
    and the local Docker integration suite. For Node releases update package
    and lockfile versions, run tests, typecheck and build. Check

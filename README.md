@@ -115,7 +115,7 @@ mandatory for non-loopback hosts. Do not expose standalone mode publicly.
 
 ## QNAP release checklist
 
-1. Follow [AGENTS.md](AGENTS.md). Set `internal/server/version.go` to the
+1. Follow [AGENTS.md](AGENTS.md). Set `internal/version/version.go` to the
    approved semver before tagging. Require the successful `docker` workflow
    for that exact commit and verify the versioned GHCR image's OCI revision.
    Never deploy a local build or a moving tag. The candidate version in the

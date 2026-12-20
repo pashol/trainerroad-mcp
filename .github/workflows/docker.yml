@@ -20,7 +20,7 @@ jobs:
       - name: Verify release version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          version=$(awk -F'"' '/^const Version = / {print $2}' internal/server/version.go)
+          version=$(awk -F'"' '/^const Version = / {print $2}' internal/version/version.go)
           test "$GITHUB_REF_NAME" = "v$version"
       - name: Verify Go server
         run: |

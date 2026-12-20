@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -46,6 +47,9 @@ func TestSurveyAge(t *testing.T) {
 func TestSession(t *testing.T) {
 	var login, read, write atomic.Int32
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.UserAgent(), "trainerroad-mcp/") {
+			t.Error("missing application identity")
+		}
 		switch r.URL.Path {
 		case "/app/api/login/login":
 			login.Add(1)

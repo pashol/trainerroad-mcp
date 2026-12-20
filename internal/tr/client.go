@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/pashol/trainerroad-mcp/internal/version"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
@@ -40,6 +41,9 @@ func (e *APIError) Error() string {
 func New(username, password string, cache *Cache) *Client {
 	return &Client{Base: "https://www.trainerroad.com", Cache: cache, username: username, password: password, slots: make(chan struct{}, 3)}
 }
+
+const userAgent = "trainerroad-mcp/" + version.Version + " (+https://github.com/pashol/trainerroad-mcp)"
+
 func (c *Client) login(ctx context.Context, expired *session) (*session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -55,6 +59,7 @@ func (c *Client) login(ctx context.Context, expired *session) (*session, error) 
 		return nil, e
 	}
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Origin", c.Base)
 	req.Header.Set("Referer", c.Base+"/app/login")
 	res, e := h.Do(req)
@@ -73,9 +78,10 @@ func (c *Client) login(ctx context.Context, expired *session) (*session, error) 
 		}
 	}
 	if !ok || res.StatusCode >= 400 {
-		return nil, errors.New("TrainerRoad login failed")
+		return nil, &APIError{Status: res.StatusCode, Title: "TrainerRoad login failed"}
 	}
 	member.Header.Set("Accept", "application/json")
+	member.Header.Set("User-Agent", userAgent)
 	member.Header.Set("trainerroad-jsonformat", "camel-case")
 	s := &session{h, c.username}
 	if r, e := h.Do(member); e == nil {
@@ -164,6 +170,7 @@ func (c *Client) Do(ctx context.Context, req *http.Request) ([]byte, error) {
 				return nil, e
 			}
 			r.Header.Set("Accept", "application/json")
+			r.Header.Set("User-Agent", userAgent)
 			r.Header.Set("trainerroad-jsonformat", "camel-case")
 			r.Header.Set("x-trainerroad-username", s.user)
 			r.Header.Set("Referer", c.Base+"/app/calendar/"+url.PathEscape(s.user))

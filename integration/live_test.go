@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"errors"
 	"os"
 	"testing"
 	"time"
@@ -28,14 +29,20 @@ func TestLiveReads(t *testing.T) {
 		if !ok {
 			continue
 		}
-		t.Run(tool.Name, func(t *testing.T) {
+		if !t.Run(tool.Name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 			result, e := tool.Run(ctx, args)
 			if e != nil || result == nil {
-				t.Fatal("read failed; upstream response suppressed")
+				var api *tr.APIError
+				if errors.As(e, &api) {
+					t.Fatalf("HTTP %d; upstream response suppressed", api.Status)
+				}
+				t.Fatalf("read failed (%T); upstream response suppressed", e)
 			}
-		})
+		}) {
+			return
+		}
 		delete(cases, tool.Name)
 	}
 	if len(cases) != 0 {
